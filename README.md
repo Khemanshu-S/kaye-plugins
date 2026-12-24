@@ -22,5 +22,5 @@ Or install individual `.caye.zip` builds from [Releases](https://github.com/Khem
 
 | Plugin | Version | Description |
 | --- | --- | --- |
-| [Manga Webview](plugins/manga-webview) | `1.0.1` | Opens manga series pages and reader chapters in an external browser. |
-| [Atsu Music](plugins/atsu-music) | `1.0.0` | Plays page-synced chapter music from Atsumaru in the manga reader. |
+| [Manga Webview](plugins/manga-webview) | `1.0.2` | Opens manga series pages and reader chapters in an external browser. |
+| [Atsu Music](plugins/atsu-music) | `1.0.1` | Plays page-synced chapter music from Atsumaru in the manga reader. |

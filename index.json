@@ -4,12 +4,12 @@
     {
       "pluginId": "local.manga-webview",
       "name": "Manga Webview",
-      "version": "1.0.1",
-      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/manga-webview-v1.0.1/manga-webview-1.0.1.caye.zip",
-      "digest": "12e4cd31cf7adc4ad9ced1f5f7527895990a180d9420b2f6bfb16a38a43d56f9",
-      "publisher": "Local",
+      "version": "1.0.2",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/manga-webview-v1.0.2/manga-webview-1.0.2.caye.zip",
+      "digest": "2b7d58ea56327e4418f9ba002ca39b7ec846ede74fed30c3ed76cdba9f49d7e2",
+      "publisher": "Kaye",
       "sdk": "^1.0.0",
-      "notes": "Match reader toolbar globe icon size and stroke weight to built-in icons.",
+      "notes": "Set publisher name to Kaye.",
       "description": "Adds external browser buttons to manga pages and the manga reader.",
       "languages": [
         "mul"
@@ -26,12 +26,12 @@
     {
       "pluginId": "local.atsu-music",
       "name": "Atsu Music",
-      "version": "1.0.0",
-      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/atsu-music-v1.0.0/atsu-music-1.0.0.caye.zip",
-      "digest": "258fcc81fd6fe1384c71d9968a9b14eb1fad9f1a5651140a17feb383dc6047ed",
-      "publisher": "Local",
+      "version": "1.0.1",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/atsu-music-v1.0.1/atsu-music-1.0.1.caye.zip",
+      "digest": "4b337905f0eac60e7d4788ed03250dc9c01e71b4badfc51eddef11fe9da4d717",
+      "publisher": "Kaye",
       "sdk": "^1.0.0",
-      "notes": "Initial release.",
+      "notes": "Set publisher name to Kaye.",
       "description": "Plays page-synced chapter music from Atsumaru in the manga reader.",
       "languages": [
         "mul"

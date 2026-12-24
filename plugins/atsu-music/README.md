@@ -17,7 +17,7 @@ A Caye plugin that plays page-synced chapter music from Atsumaru (`backreef.atsu
 
 ### Manual
 
-1. Download `atsu-music-1.0.0.caye.zip` (or pack it yourself).
+1. Download `atsu-music-1.0.1.caye.zip` (or pack it yourself).
 2. In Caye, open **Plugins → Add plugin** and select the `.caye.zip` archive.
 3. Approve the plugin permissions when prompted.
 

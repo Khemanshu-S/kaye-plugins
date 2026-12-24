@@ -2,8 +2,8 @@
   "id": "local.atsu-music",
   "name": "Atsu Music",
   "description": "Plays page-synced chapter music from Atsumaru in the manga reader.",
-  "publisher": "Local",
-  "version": "1.0.0",
+  "publisher": "Kaye",
+  "version": "1.0.1",
   "license": "MIT",
   "icon": "assets/icon.svg",
   "sdk": "^1.0.0",
@@ -53,5 +53,5 @@
     }
   ],
   "kinds": [],
-  "releaseNotes": "Initial release."
+  "releaseNotes": "Set publisher name to Kaye."
 }

@@ -1,0 +1,27 @@
+{
+  "publisher": "Khemanshu-S",
+  "releases": [
+    {
+      "pluginId": "local.manga-webview",
+      "name": "Manga Webview",
+      "version": "1.0.0",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/v1.0.0/manga-webview-1.0.0.caye.zip",
+      "digest": "6ce03a2b510ccce95b07f4abab93bfb915833fe95d02727d5975e14640592112",
+      "publisher": "Local",
+      "sdk": "^1.0.0",
+      "notes": "Initial release.",
+      "description": "Adds external browser buttons to manga pages and the manga reader.",
+      "languages": [
+        "mul"
+      ],
+      "tags": [
+        "manga",
+        "reader"
+      ],
+      "capabilities": [
+        "tool"
+      ],
+      "icon": "https://raw.githubusercontent.com/Khemanshu-S/kaye-plugins/main/icons/local.manga-webview.svg"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "blocks": [
+    {
+      "type": "text",
+      "style": "heading",
+      "text": "Manga Webview"
+    },
+    {
+      "type": "text",
+      "text": "Opens the series page on manga pages and the active chapter in the manga reader in your external browser. Hidden for local library and torrent sources."
+    },
+    {
+      "type": "form",
+      "record": "settings",
+      "scope": "personal",
+      "label": "Source URL templates",
+      "fields": [
+        {
+          "id": "customTemplates",
+          "label": "Custom URL templates (optional)",
+          "kind": "text",
+          "description": "Semicolon-separated match=template pairs to override any built-in source or add new ones. Placeholders: {mangaId}, {chapterId}, {chapterNumber}, {nativeId}. Example: example=https://example.com/manga/{mangaId}."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+.env
+.env.local
+.caye-state.json
+node_modules/
+*.caye.zip
+*.zip
+*.key
+.DS_Store

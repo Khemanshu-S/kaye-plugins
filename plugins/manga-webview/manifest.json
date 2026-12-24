@@ -1,0 +1,60 @@
+{
+  "id": "local.manga-webview",
+  "name": "Manga Webview",
+  "description": "Adds external browser buttons to manga pages and the manga reader.",
+  "publisher": "Local",
+  "version": "1.0.0",
+  "license": "MIT",
+  "icon": "assets/icon.svg",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
+  "tags": ["manga", "reader"],
+  "permissions": ["api.read", "records"],
+  "providers": [
+    {
+      "id": "local.manga-webview:tools",
+      "name": "Manga Webview",
+      "methods": ["action.run"],
+      "kinds": [],
+      "connectionScopes": []
+    }
+  ],
+  "actions": [
+    {
+      "id": "local.manga-webview:resolve-webview",
+      "name": "Get Manga Webview settings",
+      "providerId": "local.manga-webview:tools",
+      "target": "none",
+      "inputFields": [],
+      "resultFields": [],
+      "durable": false,
+      "permissions": ["api.read", "records"]
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "reader-webview",
+      "name": "WebView",
+      "placement": "reader_controls",
+      "uiMode": "trusted",
+      "asset": "assets/reader-webview.mjs"
+    },
+    {
+      "id": "item-webview",
+      "name": "Open in browser",
+      "placement": "item_details",
+      "uiMode": "trusted",
+      "asset": "assets/item-webview.mjs"
+    },
+    {
+      "id": "settings",
+      "name": "Manga Webview settings",
+      "placement": "settings",
+      "uiMode": "declarative",
+      "asset": "assets/settings.json"
+    }
+  ],
+  "kinds": []
+}

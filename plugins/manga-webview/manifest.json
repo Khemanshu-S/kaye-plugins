@@ -2,8 +2,8 @@
   "id": "local.manga-webview",
   "name": "Manga Webview",
   "description": "Adds external browser buttons to manga pages and the manga reader.",
-  "publisher": "Local",
-  "version": "1.0.1",
+  "publisher": "Kaye",
+  "version": "1.0.2",
   "license": "MIT",
   "icon": "assets/icon.svg",
   "sdk": "^1.0.0",
@@ -57,5 +57,5 @@
     }
   ],
   "kinds": [],
-  "releaseNotes": "Match reader toolbar globe icon size and stroke weight to built-in icons."
+  "releaseNotes": "Set publisher name to Kaye."
 }

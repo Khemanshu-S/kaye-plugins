@@ -23,7 +23,7 @@ Additional sources can be added via custom URL templates in Settings.
 
 ### Manual
 
-1. Download `manga-webview-1.0.1.caye.zip` (or pack it yourself).
+1. Download `manga-webview-1.0.2.caye.zip` (or pack it yourself).
 2. In Caye, open **Plugins → Add plugin** and select the `.caye.zip` archive.
 3. Approve the plugin permissions when prompted.
 

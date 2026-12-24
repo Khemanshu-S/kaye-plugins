@@ -8,7 +8,7 @@ Plugins for Caye.
 
 1. In Caye, open **Plugins → Repositories → Add repository**.
 2. Enter `Khemanshu-S/kaye-plugins` in the address field and click **Add**.
-3. Open **Browse** and install **Manga Webview**.
+3. Open **Browse** and install the plugins you want.
 
 You can also use the direct index URL:
 
@@ -20,6 +20,7 @@ Or install individual `.caye.zip` builds from [Releases](https://github.com/Khem
 
 ## Plugins
 
-| Plugin | Description |
-| --- | --- |
-| [Manga Webview](plugins/manga-webview) | Opens manga series pages and reader chapters in an external browser. |
+| Plugin | Version | Description |
+| --- | --- | --- |
+| [Manga Webview](plugins/manga-webview) | `1.0.1` | Opens manga series pages and reader chapters in an external browser. |
+| [Atsu Music](plugins/atsu-music) | `1.0.0` | Plays page-synced chapter music from Atsumaru in the manga reader. |

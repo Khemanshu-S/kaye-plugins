@@ -1,0 +1,57 @@
+{
+  "id": "local.atsu-music",
+  "name": "Atsu Music",
+  "description": "Plays page-synced chapter music from Atsumaru in the manga reader.",
+  "publisher": "Local",
+  "version": "1.0.0",
+  "license": "MIT",
+  "icon": "assets/icon.svg",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
+  "tags": ["manga", "reader", "music"],
+  "permissions": [
+    "api.read",
+    "cache",
+    "http:https://atsu.moe",
+    "http:https://cdn.atsu.moe"
+  ],
+  "providers": [
+    {
+      "id": "local.atsu-music:tools",
+      "name": "Atsu Music",
+      "methods": ["action.run"],
+      "kinds": [],
+      "connectionScopes": []
+    }
+  ],
+  "actions": [
+    {
+      "id": "local.atsu-music:chapter-bgm",
+      "name": "Get Atsumaru chapter music",
+      "providerId": "local.atsu-music:tools",
+      "target": "none",
+      "inputFields": [],
+      "resultFields": [],
+      "durable": false,
+      "permissions": [
+        "cache",
+        "http:https://atsu.moe",
+        "http:https://cdn.atsu.moe"
+      ]
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "reader-music",
+      "name": "Atsu Music",
+      "placement": "reader_controls",
+      "uiMode": "trusted",
+      "asset": "assets/reader-music.mjs",
+      "capabilities": ["pages"]
+    }
+  ],
+  "kinds": [],
+  "releaseNotes": "Initial release."
+}

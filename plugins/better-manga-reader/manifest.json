@@ -1,0 +1,51 @@
+{
+  "id": "kaye.better-manga-reader",
+  "name": "Better Manga Reader",
+  "description": "Improves the manga reader UI with tabbed settings, a numeric 1% zoom stepper, chapter navigation, and extra reading controls.",
+  "publisher": "Kaye",
+  "version": "1.0.0",
+  "license": "MIT",
+  "icon": "assets/icon.svg",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
+  "tags": ["manga", "reader", "ui"],
+  "permissions": ["api.read", "api.library", "api.playback"],
+  "providers": [],
+  "surfaces": [
+    {
+      "id": "better-manga-reader",
+      "name": "Better Manga Reader",
+      "placement": "page",
+      "uiMode": "trusted",
+      "asset": "assets/better-manga-reader.mjs"
+    },
+    {
+      "id": "reader-bridge",
+      "name": "Better Manga Reader Bridge",
+      "placement": "reader_overlays",
+      "uiMode": "trusted",
+      "asset": "assets/reader-bridge.mjs",
+      "capabilities": ["pages"],
+      "overlay": { "mode": "layer" }
+    },
+    {
+      "id": "reader-chapters",
+      "name": "Chapters",
+      "placement": "reader_controls",
+      "uiMode": "trusted",
+      "asset": "assets/reader-chapters.mjs",
+      "capabilities": ["pages"]
+    },
+    {
+      "id": "settings",
+      "name": "Default reader settings",
+      "placement": "settings",
+      "uiMode": "trusted",
+      "asset": "assets/settings.mjs"
+    }
+  ],
+  "kinds": [],
+  "releaseNotes": "Initial public release."
+}

@@ -26,12 +26,12 @@
     {
       "pluginId": "local.atsu-music",
       "name": "Atsu Music",
-      "version": "1.0.1",
-      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/atsu-music-v1.0.1/atsu-music-1.0.1.caye.zip",
-      "digest": "4b337905f0eac60e7d4788ed03250dc9c01e71b4badfc51eddef11fe9da4d717",
+      "version": "1.2.0",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/atsu-music-v1.2.0/atsu-music-1.2.0.caye.zip",
+      "digest": "448ea0831e84ec2554c1bb73cdccf89fabc059601fea14a79ef0b87e717dddcb",
       "publisher": "Kaye",
       "sdk": "^1.0.0",
-      "notes": "Set publisher name to Kaye.",
+      "notes": "Added a persistent volume slider popover (right-click or press-and-hold), styled it to match the reader UI and progress bar, and added chunked HTTP Range audio loading up to 64 MiB.",
       "description": "Plays page-synced chapter music from Atsumaru in the manga reader.",
       "languages": [
         "mul"

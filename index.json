@@ -45,6 +45,29 @@
         "tool"
       ],
       "icon": "https://raw.githubusercontent.com/Khemanshu-S/kaye-plugins/main/icons/local.atsu-music.svg"
+    },
+    {
+      "pluginId": "kaye.better-manga-reader",
+      "name": "Better Manga Reader",
+      "version": "1.0.0",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/better-manga-reader-v1.0.0/better-manga-reader-1.0.0.caye.zip",
+      "digest": "f17cded2c7fd29cee95bfff6a951ef67c8a1baab65a0f73005f622871eb56c1c",
+      "publisher": "Kaye",
+      "sdk": "^1.0.0",
+      "notes": "Initial public release.",
+      "description": "Improves the manga reader UI with tabbed settings, a numeric 1% zoom stepper, chapter navigation, and extra reading controls.",
+      "languages": [
+        "mul"
+      ],
+      "tags": [
+        "manga",
+        "reader",
+        "ui"
+      ],
+      "capabilities": [
+        "tool"
+      ],
+      "icon": "https://raw.githubusercontent.com/Khemanshu-S/kaye-plugins/main/icons/kaye.better-manga-reader.svg"
     }
   ]
 }

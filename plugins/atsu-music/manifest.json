@@ -3,7 +3,7 @@
   "name": "Atsu Music",
   "description": "Plays page-synced chapter music from Atsumaru in the manga reader.",
   "publisher": "Kaye",
-  "version": "1.0.1",
+  "version": "1.2.0",
   "license": "MIT",
   "icon": "assets/icon.svg",
   "sdk": "^1.0.0",
@@ -53,5 +53,5 @@
     }
   ],
   "kinds": [],
-  "releaseNotes": "Set publisher name to Kaye."
+  "releaseNotes": "Added chunked HTTP Range audio loading so tracks larger than 16 MiB (up to 64 MiB) play without hitting the caye.http or IPC size caps."
 }

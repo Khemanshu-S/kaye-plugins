@@ -3,12 +3,14 @@
  *
  * Shows a toggle button on Atsumaru chapters with BGM cues and fades audio
  * in/out across each cue's page range in paged and scroll layouts.
+ * Right-click (desktop) or press-and-hold (mobile) opens a volume slider.
  */
 
 const ACTION_ID = "local.atsu-music:chapter-bgm";
 const ATSU_SOURCE_KEY = "backreef.atsumaru:source";
 const RUNTIME_SYM = Symbol.for("local.atsu-music:runtime:v1");
 const ENABLED_STORAGE_KEY = "local.atsu-music:enabled:v1";
+const VOLUME_STORAGE_KEY = "local.atsu-music:volume:v1";
 const ID_CACHE_STORAGE_KEY = "local.atsu-music:idCache:v1";
 const BGM_CACHE_STORAGE_KEY = "local.atsu-music:bgmCache:v1";
 
@@ -21,10 +23,228 @@ const BGM_PERSIST_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_PERSIST_ENTRIES = 200;
 const MAX_BLOB_CACHE = 5;
 const PRELOAD_LOOKAHEAD_PAGES = 5;
+const AUDIO_CHUNK_BYTES = 8 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 
 const FADE_IN_MS = 600;
 const FADE_OUT_LEAVE_MS = 450;
 const FADE_OUT_TOGGLE_MS = 150;
+
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
+const CONTEXTMENU_GUARD_MS = 800;
+const VOLUME_POPOVER_WIDTH = 280;
+const VOLUME_POPOVER_MARGIN = 16;
+const VOLUME_POPOVER_GAP = 10;
+
+export const styles = `
+[data-atsu-music-btn] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+[data-atsu-volume-popover] {
+  position: fixed;
+  z-index: 65;
+  width: ${VOLUME_POPOVER_WIDTH}px;
+  max-width: calc(100vw - ${VOLUME_POPOVER_MARGIN * 2}px);
+  padding: 14px 16px 16px;
+  margin: 0;
+  border-radius: calc(var(--radius, 12px) + 4px);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--popover, #141416);
+  background: color-mix(in srgb, var(--popover, #141416) 90%, transparent);
+  color: var(--popover-foreground, #f4f4f5);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  font-family: inherit;
+  box-sizing: border-box;
+  animation: atsuVolumeIn 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-atsu-volume-popover] {
+    animation: none;
+  }
+}
+
+@keyframes atsuVolumeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+[data-atsu-volume-header] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: var(--atsu-label-font-size, 15px);
+  line-height: var(--atsu-label-line-height, 1.25);
+  letter-spacing: var(--atsu-label-letter-spacing, normal);
+}
+
+[data-atsu-volume-label] {
+  font-weight: var(--atsu-label-font-weight, 500);
+  color: var(--popover-foreground, #f4f4f5);
+}
+
+[data-atsu-volume-value] {
+  font-weight: var(--atsu-label-font-weight, 500);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, rgba(244, 244, 245, 0.68));
+}
+
+[data-atsu-volume-row] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+[data-atsu-volume-mute] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--popover-foreground, #f4f4f5);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+[data-atsu-volume-mute]:hover {
+  background: var(--accent, rgba(255, 255, 255, 0.12));
+}
+
+[data-atsu-volume-mute]:focus-visible {
+  outline: 2px solid var(--ring, var(--primary, #ffffff));
+  outline-offset: 1px;
+}
+
+[data-atsu-volume-mute][data-muted="true"] {
+  opacity: 0.55;
+}
+
+[data-atsu-volume-slider] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+
+[data-atsu-volume-slider]:focus-visible {
+  outline: 2px solid var(--ring, var(--primary, #ffffff));
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+
+[data-atsu-volume-slider]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--primary, #ffffff) 0%,
+    var(--primary, #ffffff) var(--atsu-vol-pct, 100%),
+    color-mix(in srgb, var(--popover-foreground, #ffffff) 24%, transparent) var(--atsu-vol-pct, 100%),
+    color-mix(in srgb, var(--popover-foreground, #ffffff) 24%, transparent) 100%
+  );
+}
+
+[data-atsu-volume-slider]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--primary, #ffffff);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease;
+}
+
+[data-atsu-volume-slider]:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+}
+
+[data-atsu-volume-slider]::-webkit-slider-thumb:active {
+  transform: scale(1.14);
+}
+
+[data-atsu-volume-slider]::-moz-range-track {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--popover-foreground, #ffffff) 24%, transparent);
+}
+
+[data-atsu-volume-slider]::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--primary, #ffffff);
+}
+
+[data-atsu-volume-slider]::-moz-range-thumb {
+  width: 20px;
+  height: 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--primary, #ffffff);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
+  transition: transform 120ms ease;
+}
+
+[data-atsu-volume-slider]:hover::-moz-range-thumb {
+  transform: scale(1.08);
+}
+
+[data-atsu-volume-slider]::-moz-range-thumb:active {
+  transform: scale(1.14);
+}
+
+@media (pointer: coarse) {
+  [data-atsu-volume-mute] {
+    width: 40px;
+    height: 40px;
+  }
+  [data-atsu-volume-slider] {
+    height: 38px;
+  }
+  [data-atsu-volume-slider]::-webkit-slider-thumb {
+    width: 24px;
+    height: 14px;
+    margin-top: -5px;
+  }
+  [data-atsu-volume-slider]::-moz-range-thumb {
+    width: 24px;
+    height: 14px;
+  }
+}
+`;
 
 // ---------------------------------------------------------------------------
 // Utility helpers
@@ -242,15 +462,102 @@ function saveEnabledPref(flag) {
   } catch (_e) {}
 }
 
-function base64ToBlobUrl(b64, mime) {
+function clampVolume(v) {
+  const n = typeof v === "number" ? v : parseFloat(v);
+  if (!isFinite(n)) return 1;
+  return Math.max(0, Math.min(1, n));
+}
+
+function loadVolumePref() {
+  try {
+    if (typeof localStorage === "undefined") return 1;
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (raw === null || raw === "") return 1;
+    const parsed = parseFloat(raw);
+    if (!isFinite(parsed)) return 1;
+    return Math.max(0, Math.min(1, parsed));
+  } catch (_e) {
+    return 1;
+  }
+}
+
+function saveVolumePref(vol) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(clampVolume(vol)));
+  } catch (_e) {}
+}
+
+function sampleReaderLabelTypography() {
+  if (typeof document === "undefined" || typeof window === "undefined") return null;
+  const selectors = [
+    "[data-bmr-label]",
+    '[data-slot="popover-content"] label',
+    '[data-slot="reader-bar"] h1, [data-slot="reader-bar"] h2, [data-slot="reader-bar"] [class*="font-medium"], [data-slot="reader-bar"] [class*="font-semibold"]',
+  ];
+  for (const sel of selectors) {
+    const candidates = document.querySelectorAll(sel);
+    for (const el of candidates) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.closest("button")) continue;
+      if (!(el.textContent || "").trim()) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      try {
+        const cs = window.getComputedStyle(el);
+        const px = parseFloat(cs.fontSize);
+        if (!isFinite(px) || px < 13 || px > 20) continue;
+        return {
+          fontSize: cs.fontSize,
+          lineHeight: cs.lineHeight || "1.25",
+          letterSpacing: cs.letterSpacing || "normal",
+        };
+      } catch (_e) {}
+    }
+  }
+  return null;
+}
+
+function createVolumeSvg(vol) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const addPath = (d) => {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  };
+
+  addPath("M11 5L6 9H2v6h4l5 4V5z");
+  if (vol <= 0) {
+    addPath("M23 9l-6 6");
+    addPath("M17 9l6 6");
+  } else if (vol < 0.5) {
+    addPath("M15.54 8.46a5 5 0 0 1 0 7.07");
+  } else {
+    addPath("M15.54 8.46a5 5 0 0 1 0 7.07");
+    addPath("M19.07 4.93a10 10 0 0 1 0 14.14");
+  }
+  return svg;
+}
+
+function base64ToBytes(b64) {
   const bin = atob(b64);
   const len = bin.length;
   const bytes = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     bytes[i] = bin.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: mime || "audio/mp4" });
-  return URL.createObjectURL(blob);
+  return bytes;
 }
 
 // ---------------------------------------------------------------------------
@@ -485,48 +792,110 @@ function getRuntime() {
       }
       if (rt.blobInFlight.has(path)) return rt.blobInFlight.get(path);
 
-      const promise = Promise.resolve(
-        bridge.action(ACTION_ID, {
-          kind: "object",
-          object: {
-            mode: { kind: "text", text: "audio" },
-            path: { kind: "text", text: path },
-          },
-        })
-      )
-        .then((res) => {
-          const raw = res && res.value !== undefined ? decodeValue(res.value) : decodeValue(res);
+      const fetchChunk = (start, end) =>
+        Promise.resolve(
+          bridge.action(ACTION_ID, {
+            kind: "object",
+            object: {
+              mode: { kind: "text", text: "audio" },
+              path: { kind: "text", text: path },
+              start: { kind: "number", number: start },
+              end: { kind: "number", number: end },
+            },
+          })
+        ).then((res) => (res && res.value !== undefined ? decodeValue(res.value) : decodeValue(res)));
+
+      const promise = (async () => {
+        const parts = [];
+        let mime = "audio/mp4";
+        let offset = 0;
+        let total = null;
+        let totalBytes = 0;
+        const maxChunks = Math.ceil(MAX_AUDIO_BYTES / AUDIO_CHUNK_BYTES) + 2;
+
+        for (let i = 0; i < maxChunks; i++) {
+          const end = offset + AUDIO_CHUNK_BYTES - 1;
+          const raw = await fetchChunk(offset, end);
           const b64 = raw && typeof raw.base64 === "string" ? raw.base64 : "";
-          const mime = raw && typeof raw.mime === "string" && raw.mime ? raw.mime : "audio/mp4";
           if (!b64) {
             throw new Error("Empty audio payload returned by action");
           }
-          const blobUrl = base64ToBlobUrl(b64, mime);
-          if (rt.blobCache.size >= MAX_BLOB_CACHE) {
-            let oldestKey = "";
-            let oldestAt = Infinity;
-            for (const [k, v] of rt.blobCache.entries()) {
-              if (v.at < oldestAt) {
-                oldestAt = v.at;
-                oldestKey = k;
-              }
+          if (raw && typeof raw.mime === "string" && raw.mime) {
+            mime = raw.mime;
+          }
+
+          const status = raw && typeof raw.status === "number" ? raw.status : 200;
+          const bytes = base64ToBytes(b64);
+          if (!bytes.length) {
+            throw new Error("Empty audio chunk returned by action");
+          }
+
+          if (status !== 206) {
+            if (bytes.length > MAX_AUDIO_BYTES) {
+              throw new Error("Chapter music track exceeds 64 MiB limit.");
             }
-            if (oldestKey) {
-              const evicted = rt.blobCache.get(oldestKey);
-              rt.blobCache.delete(oldestKey);
-              if (evicted && evicted.blobUrl) {
-                try {
-                  URL.revokeObjectURL(evicted.blobUrl);
-                } catch (_e) {}
-              }
+            parts.push(bytes);
+            totalBytes = bytes.length;
+            break;
+          }
+
+          const chunkStart = raw && typeof raw.start === "number" && isFinite(raw.start) ? raw.start : offset;
+          if (chunkStart !== offset) {
+            throw new Error(`Unexpected audio byte range (expected ${offset}, got ${chunkStart}).`);
+          }
+
+          const chunkTotal = raw && typeof raw.total === "number" && isFinite(raw.total) ? raw.total : null;
+          if (chunkTotal !== null) {
+            if (chunkTotal > MAX_AUDIO_BYTES) {
+              throw new Error("Chapter music track exceeds 64 MiB limit.");
+            }
+            total = chunkTotal;
+          }
+
+          parts.push(bytes);
+          totalBytes += bytes.length;
+          if (totalBytes > MAX_AUDIO_BYTES) {
+            throw new Error("Chapter music track exceeds 64 MiB limit.");
+          }
+
+          offset = chunkStart + bytes.length;
+          if (total !== null && offset >= total) {
+            break;
+          }
+          if (total === null && bytes.length < AUDIO_CHUNK_BYTES) {
+            break;
+          }
+        }
+
+        if (total !== null && totalBytes < total) {
+          throw new Error("Incomplete chapter music download.");
+        }
+
+        const blobUrl = URL.createObjectURL(new Blob(parts, { type: mime }));
+        if (rt.blobCache.size >= MAX_BLOB_CACHE) {
+          let oldestKey = "";
+          let oldestAt = Infinity;
+          for (const [k, v] of rt.blobCache.entries()) {
+            if (v.at < oldestAt) {
+              oldestAt = v.at;
+              oldestKey = k;
             }
           }
-          rt.blobCache.set(path, { blobUrl, at: Date.now() });
-          return blobUrl;
-        })
-        .finally(() => {
-          rt.blobInFlight.delete(path);
-        });
+          if (oldestKey) {
+            const evicted = rt.blobCache.get(oldestKey);
+            rt.blobCache.delete(oldestKey);
+            if (evicted && evicted.blobUrl) {
+              try {
+                URL.revokeObjectURL(evicted.blobUrl);
+              } catch (_e) {}
+            }
+          }
+        }
+        rt.blobCache.set(path, { blobUrl, at: Date.now() });
+        return blobUrl;
+      })().finally(() => {
+        rt.blobInFlight.delete(path);
+      });
 
       rt.blobInFlight.set(path, promise);
       return promise;
@@ -660,6 +1029,8 @@ export default function surface({ React, ui, bridge }) {
     const [ctx, setCtx] = React.useState(initialContext || null);
     const [chapter, setChapter] = React.useState(EMPTY_CHAPTER);
     const [enabled, setEnabled] = React.useState(loadEnabledPref);
+    const [volume, setVolume] = React.useState(loadVolumePref);
+    const [volumeOpen, setVolumeOpen] = React.useState(false);
     const [blocked, setBlocked] = React.useState(false);
     const [isPlaying, setIsPlaying] = React.useState(false);
     const [audioError, setAudioError] = React.useState("");
@@ -670,6 +1041,17 @@ export default function surface({ React, ui, bridge }) {
     const audioRef = React.useRef(null);
     const loadedPathRef = React.useRef("");
     const fadeTimerRef = React.useRef(null);
+    const fadingOutRef = React.useRef(false);
+    const volumeRef = React.useRef(volume);
+    const lastNonZeroVolumeRef = React.useRef(volume > 0 ? volume : 1);
+
+    const btnRef = React.useRef(null);
+    const popoverRef = React.useRef(null);
+    const syncPopoverRef = React.useRef(null);
+    const longPressTimerRef = React.useRef(null);
+    const longPressStartRef = React.useRef(null);
+    const longPressTriggeredRef = React.useRef(false);
+    const openedAtRef = React.useRef(0);
 
     const stopFade = React.useCallback(() => {
       if (fadeTimerRef.current !== null) {
@@ -677,6 +1059,31 @@ export default function surface({ React, ui, bridge }) {
         fadeTimerRef.current = null;
       }
     }, []);
+
+    const clearLongPress = React.useCallback(() => {
+      if (longPressTimerRef.current !== null) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      longPressStartRef.current = null;
+    }, []);
+
+    const applyVolume = React.useCallback(
+      (nextVol) => {
+        const clamped = Math.round(clampVolume(nextVol) * 100) / 100;
+        volumeRef.current = clamped;
+        if (clamped >= 0.05) lastNonZeroVolumeRef.current = clamped;
+        setVolume(clamped);
+        saveVolumePref(clamped);
+
+        const el = audioRef.current;
+        if (el && !el.paused && !fadingOutRef.current) {
+          stopFade();
+          el.volume = clamped;
+        }
+      },
+      [stopFade]
+    );
 
     const ensureAudio = React.useCallback(() => {
       if (!audioRef.current) {
@@ -753,6 +1160,7 @@ export default function surface({ React, ui, bridge }) {
 
     React.useEffect(() => {
       return () => {
+        clearLongPress();
         stopFade();
         const el = audioRef.current;
         if (el) {
@@ -765,7 +1173,7 @@ export default function surface({ React, ui, bridge }) {
         }
         loadedPathRef.current = "";
       };
-    }, [stopFade]);
+    }, [clearLongPress, stopFade]);
 
     const sessionId = s(ctx && ctx.sessionId);
     const itemId = s(ctx && ctx.itemId);
@@ -778,11 +1186,13 @@ export default function surface({ React, ui, bridge }) {
     // Immediately hide button when switching to a different chapter.
     React.useEffect(() => {
       resolvedTargetRef.current = "";
+      clearLongPress();
+      setVolumeOpen(false);
       setChapter(EMPTY_CHAPTER);
       setBlocked(false);
       setIsPlaying(false);
       setAudioError("");
-    }, [targetKey]);
+    }, [targetKey, clearLongPress]);
 
     // Resolve Atsumaru chapter IDs and fetch `readChapter.bgm` once per chapter.
     React.useEffect(() => {
@@ -1029,10 +1439,11 @@ export default function surface({ React, ui, bridge }) {
         if (playPromise && typeof playPromise.then === "function") {
           playPromise
             .then(() => {
+              fadingOutRef.current = false;
               setIsPlaying(true);
               setBlocked(false);
               setAudioError("");
-              fadeVolumeTo(1, FADE_IN_MS);
+              fadeVolumeTo(volumeRef.current, FADE_IN_MS);
             })
             .catch((err) => {
               setIsPlaying(false);
@@ -1049,9 +1460,10 @@ export default function surface({ React, ui, bridge }) {
               setAudioError(`${name ? `${name}: ` : ""}${msg}`);
             });
         } else {
+          fadingOutRef.current = false;
           setIsPlaying(true);
           setBlocked(false);
-          fadeVolumeTo(1, FADE_IN_MS);
+          fadeVolumeTo(volumeRef.current, FADE_IN_MS);
         }
       },
       [fadeVolumeTo]
@@ -1103,6 +1515,9 @@ export default function surface({ React, ui, bridge }) {
     React.useEffect(() => {
       if (!chapter.hasBgm) {
         playSeqRef.current++;
+        fadingOutRef.current = false;
+        clearLongPress();
+        setVolumeOpen(false);
         setBlocked(false);
         setIsPlaying(false);
         setAudioError("");
@@ -1117,26 +1532,30 @@ export default function surface({ React, ui, bridge }) {
         }
         loadedPathRef.current = "";
       }
-    }, [chapter.key, chapter.hasBgm, stopFade]);
+    }, [chapter.key, chapter.hasBgm, stopFade, clearLongPress]);
 
     // Start or fade out playback based on `enabled` and `activeCuePath`.
     React.useEffect(() => {
       if (!chapter.hasBgm) return;
 
       if (enabled && activeCuePath) {
+        fadingOutRef.current = false;
         attemptPlay(activeCuePath);
       } else {
         playSeqRef.current++;
         setBlocked(false);
         const el = audioRef.current;
         if (el && !el.paused) {
+          fadingOutRef.current = true;
           const fadeMs = enabled ? FADE_OUT_LEAVE_MS : FADE_OUT_TOGGLE_MS;
           fadeVolumeTo(0, fadeMs, () => {
+            fadingOutRef.current = false;
             try {
               el.pause();
             } catch (_e) {}
           });
         } else {
+          fadingOutRef.current = false;
           stopFade();
         }
       }
@@ -1156,26 +1575,265 @@ export default function surface({ React, ui, bridge }) {
       };
     }, [blocked, enabled, activeCuePath, attemptPlay]);
 
+    // Volume slider popover anchored to the reader top bar button.
+    React.useEffect(() => {
+      if (!volumeOpen || !chapter.hasBgm || typeof document === "undefined") return undefined;
+
+      const pop = document.createElement("div");
+      pop.setAttribute("data-atsu-volume-popover", "");
+      pop.setAttribute("role", "dialog");
+      pop.setAttribute("aria-label", "Atsu Music volume");
+
+      const header = document.createElement("div");
+      header.setAttribute("data-atsu-volume-header", "");
+      const labelEl = document.createElement("span");
+      labelEl.setAttribute("data-atsu-volume-label", "");
+      labelEl.textContent = "Music volume";
+      const valueEl = document.createElement("span");
+      valueEl.setAttribute("data-atsu-volume-value", "");
+      header.appendChild(labelEl);
+      header.appendChild(valueEl);
+
+      const row = document.createElement("div");
+      row.setAttribute("data-atsu-volume-row", "");
+
+      const muteBtn = document.createElement("button");
+      muteBtn.type = "button";
+      muteBtn.setAttribute("data-atsu-volume-mute", "");
+
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = "100";
+      slider.step = "1";
+      slider.setAttribute("data-atsu-volume-slider", "");
+      slider.setAttribute("aria-label", "Music volume");
+
+      row.appendChild(muteBtn);
+      row.appendChild(slider);
+      pop.appendChild(header);
+      pop.appendChild(row);
+
+      const syncPopover = () => {
+        const curVol = clampVolume(volumeRef.current);
+        const pct = Math.round(curVol * 100);
+        slider.value = String(pct);
+        slider.style.setProperty("--atsu-vol-pct", `${pct}%`);
+        slider.setAttribute("aria-valuetext", pct === 0 ? "Muted" : `${pct}%`);
+        valueEl.textContent = pct === 0 ? "Muted" : `${pct}%`;
+
+        const isMuted = pct === 0;
+        muteBtn.setAttribute("data-muted", isMuted ? "true" : "false");
+        const muteLabel = isMuted ? "Unmute music" : "Mute music";
+        muteBtn.setAttribute("aria-label", muteLabel);
+        muteBtn.title = muteLabel;
+        while (muteBtn.firstChild) muteBtn.removeChild(muteBtn.firstChild);
+        muteBtn.appendChild(createVolumeSvg(curVol));
+      };
+      syncPopoverRef.current = syncPopover;
+
+      const positionPopover = () => {
+        const btn = btnRef.current;
+        if (!btn) return;
+        const br = btn.getBoundingClientRect();
+        if (br.width === 0 && br.height === 0) return;
+
+        const popRect = pop.getBoundingClientRect();
+        const pw = popRect.width || VOLUME_POPOVER_WIDTH;
+        const ph = popRect.height || 76;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+
+        let left = br.left + br.width / 2 - pw / 2;
+        if (left < VOLUME_POPOVER_MARGIN) left = VOLUME_POPOVER_MARGIN;
+        if (left + pw > vw - VOLUME_POPOVER_MARGIN) {
+          left = Math.max(VOLUME_POPOVER_MARGIN, vw - VOLUME_POPOVER_MARGIN - pw);
+        }
+
+        let top = br.bottom + VOLUME_POPOVER_GAP;
+        let originY = "top";
+        if (top + ph > vh - VOLUME_POPOVER_MARGIN) {
+          top = Math.max(VOLUME_POPOVER_MARGIN, br.top - VOLUME_POPOVER_GAP - ph);
+          originY = "bottom";
+        }
+
+        const originX = Math.max(12, Math.min(pw - 12, br.left + br.width / 2 - left));
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+        pop.style.transformOrigin = `${Math.round(originX)}px ${originY}`;
+      };
+
+      const stopBubble = (e) => {
+        e.stopPropagation();
+      };
+      for (const evt of ["pointerdown", "mousedown", "click", "touchstart", "touchmove", "touchend", "wheel", "contextmenu"]) {
+        pop.addEventListener(evt, stopBubble);
+      }
+
+      slider.addEventListener("input", () => {
+        const pct = parseFloat(slider.value);
+        if (!isFinite(pct)) return;
+        applyVolume(pct / 100);
+        syncPopover();
+      });
+
+      muteBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (volumeRef.current > 0) {
+          lastNonZeroVolumeRef.current = volumeRef.current;
+          applyVolume(0);
+        } else {
+          applyVolume(lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : 1);
+        }
+        syncPopover();
+      });
+
+      document.body.appendChild(pop);
+      popoverRef.current = pop;
+      const typo = sampleReaderLabelTypography();
+      if (typo) {
+        pop.style.setProperty("--atsu-label-font-size", typo.fontSize);
+        pop.style.setProperty("--atsu-label-line-height", typo.lineHeight);
+        pop.style.setProperty("--atsu-label-letter-spacing", typo.letterSpacing);
+      }
+      syncPopover();
+      positionPopover();
+
+      const onOutsidePointerDown = (event) => {
+        const target = event.target;
+        if (!(target instanceof Node)) return;
+        if (pop.contains(target)) return;
+        if (btnRef.current && btnRef.current.contains(target)) return;
+        setVolumeOpen(false);
+      };
+
+      const onKeyDown = (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setVolumeOpen(false);
+          if (btnRef.current && typeof btnRef.current.focus === "function") {
+            btnRef.current.focus();
+          }
+        }
+      };
+
+      const onViewportChange = () => {
+        positionPopover();
+      };
+
+      document.addEventListener("pointerdown", onOutsidePointerDown, true);
+      document.addEventListener("keydown", onKeyDown, true);
+      window.addEventListener("resize", onViewportChange);
+      window.addEventListener("scroll", onViewportChange, true);
+
+      return () => {
+        document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+        document.removeEventListener("keydown", onKeyDown, true);
+        window.removeEventListener("resize", onViewportChange);
+        window.removeEventListener("scroll", onViewportChange, true);
+        syncPopoverRef.current = null;
+        pop.remove();
+        popoverRef.current = null;
+      };
+    }, [volumeOpen, chapter.hasBgm, applyVolume]);
+
+    React.useEffect(() => {
+      if (volumeOpen && syncPopoverRef.current) {
+        syncPopoverRef.current();
+      }
+    }, [volume, volumeOpen]);
+
     if (!chapter.hasBgm) return null;
 
     const firstStartPage = chapter.cues[0] ? chapter.cues[0].startPage + 1 : 1;
+    const volumePct = Math.round(clampVolume(volume) * 100);
+    const volumeHint = volumePct === 0 ? "muted" : `${volumePct}%`;
+    const isEffectivelyMuted = !enabled || volumePct === 0;
 
     let title;
     if (!enabled) {
-      title = "Atsu Music: Off (click to turn on)";
+      title = "Atsu Music: Off (click to turn on, right-click or hold for volume)";
     } else if (audioError && activeCuePath) {
       title = `Atsu Music: Error — ${audioError} (click to retry)`;
     } else if (blocked && activeCuePath) {
       title = "Atsu Music: Click to allow playback";
     } else if (activeCuePath && isPlaying) {
-      title = "Atsu Music: Playing (click to turn off)";
+      title = `Atsu Music: Playing (${volumeHint} — click to turn off, right-click or hold for volume)`;
     } else if (activeCuePath) {
-      title = "Atsu Music: Loading track... (click to turn off)";
+      title = `Atsu Music: Loading track... (${volumeHint} — click to turn off, right-click or hold for volume)`;
     } else {
-      title = `Atsu Music: On (starts at page ${firstStartPage}, click to turn off)`;
+      title = `Atsu Music: On (${volumeHint}, starts at page ${firstStartPage} — click to turn off, right-click or hold for volume)`;
     }
 
-    function handleClick() {
+    function captureButton(e) {
+      if (e && e.currentTarget instanceof HTMLElement) {
+        btnRef.current = e.currentTarget;
+      }
+    }
+
+    function handlePointerDown(e) {
+      captureButton(e);
+      if (e.button !== 0) return;
+      longPressTriggeredRef.current = false;
+      clearLongPress();
+      longPressStartRef.current = { x: e.clientX, y: e.clientY };
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressStartRef.current = null;
+        longPressTriggeredRef.current = true;
+        openedAtRef.current = Date.now();
+        setVolumeOpen(true);
+        try {
+          if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+            navigator.vibrate(10);
+          }
+        } catch (_e) {}
+      }, LONG_PRESS_MS);
+    }
+
+    function handlePointerMove(e) {
+      if (longPressTimerRef.current === null || !longPressStartRef.current) return;
+      const dx = e.clientX - longPressStartRef.current.x;
+      const dy = e.clientY - longPressStartRef.current.y;
+      if (dx * dx + dy * dy > LONG_PRESS_MOVE_PX * LONG_PRESS_MOVE_PX) {
+        clearLongPress();
+      }
+    }
+
+    function handlePointerEnd() {
+      clearLongPress();
+    }
+
+    function handleContextMenu(e) {
+      captureButton(e);
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (Date.now() - openedAtRef.current < CONTEXTMENU_GUARD_MS) {
+        return;
+      }
+      if (longPressTimerRef.current !== null) {
+        clearLongPress();
+        longPressTriggeredRef.current = true;
+        openedAtRef.current = Date.now();
+        setVolumeOpen(true);
+        return;
+      }
+      setVolumeOpen((prev) => {
+        const next = !prev;
+        if (next) openedAtRef.current = Date.now();
+        return next;
+      });
+    }
+
+    function handleClick(e) {
+      captureButton(e);
+      if (longPressTriggeredRef.current) {
+        longPressTriggeredRef.current = false;
+        return;
+      }
       if (enabled && activeCuePath && (blocked || audioError)) {
         if (audioError) {
           rt.blobCache.delete(activeCuePath);
@@ -1191,23 +1849,32 @@ export default function surface({ React, ui, bridge }) {
     }
 
     let cls = "";
-    if (!enabled) cls = "opacity-50";
+    if (isEffectivelyMuted) cls = "opacity-50";
     else if (audioError && activeCuePath) cls = "text-destructive";
     else if (blocked && activeCuePath) cls = "animate-pulse";
 
     return h(
       ui.Button,
       {
+        ref: btnRef,
         type: "button",
         size: "icon",
         variant: "ghost",
         title,
         "aria-label": title,
         "aria-pressed": enabled,
+        "aria-expanded": volumeOpen,
+        "data-atsu-music-btn": "",
         className: cls || undefined,
         onClick: handleClick,
+        onContextMenu: handleContextMenu,
+        onPointerDown: handlePointerDown,
+        onPointerMove: handlePointerMove,
+        onPointerUp: handlePointerEnd,
+        onPointerCancel: handlePointerEnd,
+        onPointerLeave: handlePointerEnd,
       },
-      MusicIcon(h, !enabled)
+      MusicIcon(h, isEffectivelyMuted)
     );
   };
 }

@@ -15,7 +15,8 @@ var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 var BGM_PATH_RE =
   /^\/static\/bgm\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_.-]{1,128}\.(m4a|mp3|ogg|webm|wav|aac|flac)$/i;
 
-var MAX_AUDIO_BYTES = 16 * 1024 * 1024;
+var AUDIO_CHUNK_BYTES = 8 * 1024 * 1024;
+var MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 var CACHE_TTL_FOUND = 21600;
 var CACHE_TTL_EMPTY = 3600;
 var CACHE_PREFIX = "chapter-bgm:v1:";
@@ -214,6 +215,19 @@ function decodedBase64Size(b64) {
   return Math.max(0, Math.floor((len * 3) / 4) - padding);
 }
 
+function parseContentRange(headerVal) {
+  var raw = safeStr(headerVal);
+  if (!raw) return null;
+  var m = raw.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+  if (!m) return null;
+  var start = parseInt(m[1], 10);
+  var end = parseInt(m[2], 10);
+  var total = m[3] === "*" ? null : parseInt(m[3], 10);
+  if (!isFinite(start) || !isFinite(end) || end < start) return null;
+  if (total !== null && (!isFinite(total) || total < 0)) return null;
+  return { start: start, end: end, total: total };
+}
+
 async function readCache(key) {
   try {
     var hit = await caye.cache.get({ key: key });
@@ -279,10 +293,19 @@ async function getChapterBgm(mangaId, chapterId) {
   return data;
 }
 
-async function fetchBgmAudio(rawPath) {
+async function fetchBgmAudio(rawPath, rawStart, rawEnd) {
   var bgmPath = normalizeBgmPath(rawPath);
   if (!bgmPath) {
     throw { code: "invalid", message: "Invalid BGM path." };
+  }
+
+  var start = 0;
+  if (typeof rawStart === "number" && isFinite(rawStart) && rawStart >= 0) {
+    start = Math.floor(rawStart);
+  }
+  var end = start + AUDIO_CHUNK_BYTES - 1;
+  if (typeof rawEnd === "number" && isFinite(rawEnd) && rawEnd >= start) {
+    end = Math.min(Math.floor(rawEnd), start + AUDIO_CHUNK_BYTES - 1);
   }
 
   var targetUrl = ATSU_CDN_ORIGIN + bgmPath;
@@ -293,11 +316,26 @@ async function fetchBgmAudio(rawPath) {
     mode: "base64",
     timeoutMs: 25000,
     headers: {
+      Range: "bytes=" + start + "-" + end,
       Referer: ATSU_API_ORIGIN + "/",
       "User-Agent": USER_AGENT,
       Accept: "audio/*,*/*;q=0.8"
     }
   });
+
+  if (res && res.status === 416 && start === 0) {
+    res = await caye.http({
+      url: targetUrl,
+      method: "GET",
+      mode: "base64",
+      timeoutMs: 25000,
+      headers: {
+        Referer: ATSU_API_ORIGIN + "/",
+        "User-Agent": USER_AGENT,
+        Accept: "audio/*,*/*;q=0.8"
+      }
+    });
+  }
 
   if (!res || res.status < 200 || res.status >= 300) {
     var status = res && res.status ? res.status : 502;
@@ -311,16 +349,34 @@ async function fetchBgmAudio(rawPath) {
 
   var byteLen = decodedBase64Size(b64);
   if (byteLen > MAX_AUDIO_BYTES) {
-    throw { code: "unavailable", message: "Chapter music track exceeds 16 MiB limit." };
+    throw { code: "unavailable", message: "Chapter music track exceeds 64 MiB limit." };
+  }
+
+  var contentRange = res.headers ? res.headers["content-range"] : "";
+  var range = res.status === 206 ? parseContentRange(contentRange) : null;
+  if (range && range.total !== null && range.total > MAX_AUDIO_BYTES) {
+    throw { code: "unavailable", message: "Chapter music track exceeds 64 MiB limit." };
+  }
+
+  var out = {
+    mime: valText(contentType),
+    base64: valText(b64),
+    size: valNumber(byteLen),
+    status: valNumber(res.status)
+  };
+  if (range) {
+    out.start = valNumber(range.start);
+    out.end = valNumber(range.end);
+    if (range.total !== null) out.total = valNumber(range.total);
+  } else {
+    out.start = valNumber(0);
+    out.end = valNumber(Math.max(0, byteLen - 1));
+    out.total = valNumber(byteLen);
   }
 
   return {
     kind: "object",
-    object: {
-      mime: valText(contentType),
-      base64: valText(b64),
-      size: valNumber(byteLen)
-    }
+    object: out
   };
 }
 
@@ -334,7 +390,7 @@ caye.register(PROVIDER_ID, {
       }
 
       if (safeStr(payload.mode) === "audio") {
-        return await fetchBgmAudio(payload.path);
+        return await fetchBgmAudio(payload.path, payload.start, payload.end);
       }
 
       var mangaId = safeStr(payload.mangaId);

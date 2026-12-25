@@ -6,6 +6,7 @@ A Caye plugin that plays page-synced chapter music from Atsumaru (`backreef.atsu
 
 - Adds a toggle button to the reader top bar (`reader_controls`) only on Atsumaru chapters that include background music.
 - Starts and fades music automatically across each cue's page range (`startPage`–`stopPage`) in both paged and vertical scroll layouts.
+- Right-click (desktop) or press and hold (mobile) the music button to open a persistent volume slider with quick mute/unmute.
 
 ## Installation
 
@@ -17,7 +18,7 @@ A Caye plugin that plays page-synced chapter music from Atsumaru (`backreef.atsu
 
 ### Manual
 
-1. Download `atsu-music-1.0.1.caye.zip` (or pack it yourself).
+1. Download `atsu-music-1.2.0.caye.zip` (or pack it yourself).
 2. In Caye, open **Plugins → Add plugin** and select the `.caye.zip` archive.
 3. Approve the plugin permissions when prompted.
 
@@ -30,7 +31,7 @@ A Caye plugin that plays page-synced chapter music from Atsumaru (`backreef.atsu
 
 ## Known Limitations
 
-- Tracks larger than 16 MiB are rejected (`caye.http` response body limit).
+- Tracks larger than 64 MiB are rejected; tracks over 8 MiB are fetched in 8 MiB HTTP `Range` chunks (when supported by the CDN) to stay under Caye's 16 MiB `caye.http` response cap and 32 MiB IPC frame limit.
 - Browsers may block autoplay on a deep-linked chapter load before any user interaction; clicking the music button (or interacting with the reader) unlocks playback without turning music off.
 
 ## License

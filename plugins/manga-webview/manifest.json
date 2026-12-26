@@ -3,7 +3,7 @@
   "name": "Manga Webview",
   "description": "Adds external browser buttons to manga pages and the manga reader.",
   "publisher": "Kaye",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "license": "MIT",
   "icon": "assets/icon.svg",
   "sdk": "^1.0.0",
@@ -57,5 +57,5 @@
     }
   ],
   "kinds": [],
-  "releaseNotes": "Set publisher name to Kaye."
+  "releaseNotes": "Add matching Open on source button to the end-of-chapter dialog in the manga reader."
 }

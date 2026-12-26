@@ -809,6 +809,96 @@ async function getInstallmentsCached(rt, bridge, itemId, sourceKey) {
 // Component
 // ---------------------------------------------------------------------------
 
+const END_BTN_ATTR = "data-mw-end-btn";
+const END_HEADING_RE = /^End of\s+\S/i;
+const PREV_PAGE_RE = /^Previous page$/i;
+const BACK_TO_RE = /^Back to\s+\S/i;
+
+function normText(el) {
+  return el && el.textContent ? el.textContent.replace(/\s+/g, " ").trim() : "";
+}
+
+function hasEndHeading(container) {
+  const nodes = container.querySelectorAll("h1, h2, h3, h4, p, div, span");
+  for (let i = 0; i < nodes.length; i++) {
+    const el = nodes[i];
+    if (el.hasAttribute(END_BTN_ATTR)) continue;
+    const isHeading = el.tagName === "H1" || el.tagName === "H2" || el.tagName === "H3" || el.tagName === "H4" || el.tagName === "P";
+    if (!isHeading && el.children.length > 0) continue;
+    const txt = normText(el);
+    if (txt && txt.length <= 120 && END_HEADING_RE.test(txt)) return true;
+  }
+  return false;
+}
+
+function findEndOfChapterCard() {
+  if (typeof document === "undefined") return null;
+  const scopes = document.querySelectorAll(
+    '[data-slot="reader-shell"], [data-region="reader"], [role="dialog"], [data-slot="dialog-content"]'
+  );
+  for (let i = 0; i < scopes.length; i++) {
+    const scope = scopes[i];
+    const controls = scope.querySelectorAll("button, a");
+    for (let j = 0; j < controls.length; j++) {
+      const el = controls[j];
+      if (el.hasAttribute(END_BTN_ATTR)) continue;
+      const txt = normText(el);
+      if (!PREV_PAGE_RE.test(txt) && !BACK_TO_RE.test(txt)) continue;
+      let card = el.parentElement;
+      let depth = 0;
+      while (card && card !== document.body && card !== document.documentElement && depth < 5) {
+        if (hasEndHeading(card)) {
+          const cardControls = card.querySelectorAll("button, a");
+          let prevBtn = null;
+          let backBtn = null;
+          for (let k = 0; k < cardControls.length; k++) {
+            const c = cardControls[k];
+            if (c.hasAttribute(END_BTN_ATTR)) continue;
+            const ct = normText(c);
+            if (!prevBtn && c.tagName === "BUTTON" && PREV_PAGE_RE.test(ct)) prevBtn = c;
+            else if (!backBtn && BACK_TO_RE.test(ct)) backBtn = c;
+          }
+          if (prevBtn || backBtn) return { card, prevBtn, backBtn };
+        }
+        if (card === scope) break;
+        card = card.parentElement;
+        depth++;
+      }
+    }
+  }
+  return null;
+}
+
+function findInsertionTarget(card, prevBtn, backBtn) {
+  if (prevBtn && backBtn) {
+    if (prevBtn.parentElement === backBtn.parentElement) {
+      return { ref: prevBtn, where: "afterend" };
+    }
+    const ancestors = new Set();
+    let cur = backBtn.parentElement;
+    while (cur && cur !== card.parentElement) {
+      ancestors.add(cur);
+      cur = cur.parentElement;
+    }
+    let child = prevBtn;
+    while (child.parentElement && child.parentElement !== card.parentElement) {
+      if (ancestors.has(child.parentElement)) {
+        return { ref: child, where: "afterend" };
+      }
+      child = child.parentElement;
+    }
+  }
+  if (prevBtn) return { ref: prevBtn, where: "afterend" };
+  if (backBtn) return { ref: backBtn, where: "beforebegin" };
+  return null;
+}
+
+function removeEndButtons() {
+  if (typeof document === "undefined") return;
+  const stale = document.querySelectorAll(`[${END_BTN_ATTR}="1"]`);
+  for (let i = 0; i < stale.length; i++) stale[i].remove();
+}
+
 function GlobeIcon(h) {
   return h(
     "svg",
@@ -1095,7 +1185,11 @@ export default function surface({ React, ui, bridge }) {
       };
     }, [sessionId, itemId, childId, locSig]);
 
-    if (!state.visible || !state.url) return null;
+    const parts = [];
+    if (state.chapterLabel) parts.push(state.chapterLabel);
+    parts.push(`on ${state.sourceName}`);
+    const label = `Open ${parts.join(" ")}${state.scanLabel ? ` (${state.scanLabel})` : ""}`;
+    const endLabel = `Open ${parts.join(" ")}`;
 
     function handleClick() {
       Promise.resolve(bridge.open(state.url)).catch((err) => {
@@ -1107,10 +1201,85 @@ export default function surface({ React, ui, bridge }) {
       });
     }
 
-    const parts = [];
-    if (state.chapterLabel) parts.push(state.chapterLabel);
-    parts.push(`on ${state.sourceName}`);
-    const label = `Open ${parts.join(" ")}${state.scanLabel ? ` (${state.scanLabel})` : ""}`;
+    const handleClickRef = React.useRef(handleClick);
+    handleClickRef.current = handleClick;
+
+    React.useEffect(() => {
+      if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
+      if (!state.visible || !state.url) {
+        removeEndButtons();
+        return undefined;
+      }
+
+      let rafId = 0;
+      const sync = () => {
+        const found = findEndOfChapterCard();
+        if (!found) {
+          removeEndButtons();
+          return;
+        }
+        const { card, prevBtn, backBtn } = found;
+        const stale = document.querySelectorAll(`[${END_BTN_ATTR}="1"]`);
+        let existing = null;
+        for (let i = 0; i < stale.length; i++) {
+          if (card.contains(stale[i]) && !existing) existing = stale[i];
+          else stale[i].remove();
+        }
+
+        const title = `${label}\n${state.url}`;
+        if (existing) {
+          if (existing.dataset.mwUrl !== state.url || existing.dataset.mwLabel !== label) {
+            existing.title = title;
+            existing.setAttribute("aria-label", label);
+            existing.dataset.mwUrl = state.url;
+            existing.dataset.mwLabel = label;
+            existing.textContent = endLabel;
+          }
+          return;
+        }
+
+        const target = findInsertionTarget(card, prevBtn, backBtn);
+        if (!target) return;
+
+        const styleRef = prevBtn || backBtn;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute(END_BTN_ATTR, "1");
+        btn.className = styleRef.className;
+        btn.title = title;
+        btn.setAttribute("aria-label", label);
+        btn.dataset.mwUrl = state.url;
+        btn.dataset.mwLabel = label;
+        btn.textContent = endLabel;
+
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handleClickRef.current();
+        });
+
+        target.ref.insertAdjacentElement(target.where, btn);
+      };
+
+      const schedule = () => {
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          sync();
+        });
+      };
+
+      sync();
+      const observer = new MutationObserver(schedule);
+      observer.observe(document.body, { childList: true, subtree: true });
+
+      return () => {
+        observer.disconnect();
+        if (rafId) window.cancelAnimationFrame(rafId);
+        removeEndButtons();
+      };
+    }, [state.visible, state.url, label, endLabel]);
+
+    if (!state.visible || !state.url) return null;
 
     return h(
       ui.Button,

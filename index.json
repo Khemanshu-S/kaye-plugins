@@ -4,12 +4,12 @@
     {
       "pluginId": "local.manga-webview",
       "name": "Manga Webview",
-      "version": "1.0.2",
-      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/manga-webview-v1.0.2/manga-webview-1.0.2.caye.zip",
-      "digest": "2b7d58ea56327e4418f9ba002ca39b7ec846ede74fed30c3ed76cdba9f49d7e2",
+      "version": "1.0.3",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/manga-webview-v1.0.3/manga-webview-1.0.3.caye.zip",
+      "digest": "70f2c2cca7a4c5cfea9146db6e40382e0271e659470f023819fbac6e5b25befb",
       "publisher": "Kaye",
       "sdk": "^1.0.0",
-      "notes": "Set publisher name to Kaye.",
+      "notes": "Add matching Open on source button to the end-of-chapter dialog in the manga reader.",
       "description": "Adds external browser buttons to manga pages and the manga reader.",
       "languages": [
         "mul"

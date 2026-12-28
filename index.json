@@ -49,12 +49,12 @@
     {
       "pluginId": "kaye.better-manga-reader",
       "name": "Better Manga Reader",
-      "version": "1.0.0",
-      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/better-manga-reader-v1.0.0/better-manga-reader-1.0.0.caye.zip",
-      "digest": "f17cded2c7fd29cee95bfff6a951ef67c8a1baab65a0f73005f622871eb56c1c",
+      "version": "1.0.1",
+      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/better-manga-reader-v1.0.1/better-manga-reader-1.0.1.caye.zip",
+      "digest": "6708473a2049323c8dbcc96a5c516e90f1b06a80617f046d6da863313aad6925",
       "publisher": "Kaye",
       "sdk": "^1.0.0",
-      "notes": "Initial public release.",
+      "notes": "Fix right-click menu dismissal while zoomed in, prevent stale/clipped crop borders on page swaps and constrained containers, keep app reader defaults intact by making Auto-Webtoon opt-in (off by default), fix spread-mode detection in the General tab, and expose all plugin-added settings in Settings (including sub-controls, default tab, chapter sort order, and saved color filter profiles).",
       "description": "Improves the manga reader UI with tabbed settings, a numeric 1% zoom stepper, chapter navigation, and extra reading controls.",
       "languages": [
         "mul"

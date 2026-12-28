@@ -38,7 +38,7 @@ A Caye plugin that enhances the built-in manga reader with better controls, cust
 
 ### Manual
 
-1. Download `better-manga-reader-1.0.0.caye.zip` (or pack it yourself).
+1. Download `better-manga-reader-1.0.1.caye.zip` (or pack it yourself).
 2. In Caye, open **Plugins → Add plugin** and select the `.caye.zip` archive.
 3. Approve the plugin permissions when prompted.
 

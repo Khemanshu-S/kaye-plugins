@@ -34,6 +34,7 @@ const VALID_BLEND_MODES = new Set(BLEND_MODES.map((m) => m.value));
 
 const DEFAULT_SETTINGS = {
   activeTab: "reading", // "reading" | "general" | "filters" (global UI tab)
+  defaultTab: "last", // "last" | "reading" | "general" | "filters" (global default opening tab)
   background: "auto", // "auto" | "black" | "gray" | "white"
   showPageNumber: true,
   keepScreenOn: false,
@@ -47,6 +48,7 @@ const DEFAULT_SETTINGS = {
   tapZoneSmaller: false,
   invertDoublePages: false,
   cropBorders: false,
+  autoWebtoon: false,
   customBrightnessEnabled: false,
   customBrightness: 100, // 10..200 (%)
   colorFilterEnabled: false,
@@ -73,6 +75,7 @@ const READER_SETTING_KEYS = [
   "tapZoneSmaller",
   "invertDoublePages",
   "cropBorders",
+  "autoWebtoon",
   "customBrightnessEnabled",
   "customBrightness",
   "colorFilterEnabled",
@@ -86,6 +89,7 @@ const READER_SETTING_KEYS = [
 ];
 
 const VALID_TABS = new Set(["reading", "general", "filters"]);
+const VALID_DEFAULT_TABS = new Set(["last", "reading", "general", "filters"]);
 const VALID_BACKGROUNDS = new Set(["auto", "black", "gray", "white"]);
 const VALID_TRANSITION_STYLES = new Set(["slide", "stack", "crossfade", "zoom"]);
 const VALID_TAP_ZONES = new Set(["default", "left-right", "l-shaped", "kindle-ish"]);
@@ -1648,6 +1652,10 @@ const READER_SHELL_SELECTOR = '[data-slot="reader-shell"]';
 const READER_ROOT_SELECTOR = `${READER_SHELL_SELECTOR}, [data-region="reader"]`;
 const PAGED_VIEW_SELECTOR = '[data-slot="paged-view"]';
 const BOTTOM_BAR_SELECTOR = '[data-slot="reader-bottom-bar"]';
+const OPEN_OVERLAY_SELECTOR =
+  '[data-slot="popover-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="select-content"], [data-slot="combobox-content"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+const CHROME_TARGET_SELECTOR =
+  "a, input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [role='slider'], [data-slot='popover-content'], [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='sheet-content'], [data-slot='context-menu-content'], [data-slot='context-menu-sub-content'], [data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='menubar-content'], [data-slot='select-content'], [data-slot='combobox-content'], [data-slot='reader-bar'], [data-slot='reader-bottom-bar'], [data-slot='reader-side-panel'], [data-slot='thumbnail-strip'], [data-slot='title-bar'], [data-region='titlebar'], [data-bmr-root]";
 const BRIDGE_KEY = "__bmrReaderBridge";
 const BRIDGE_CONTEXT_EVENT = "bmr:reader-context";
 const BRIDGE_PAGES_EVENT = "bmr:reader-pages";
@@ -1718,6 +1726,7 @@ function sanitizeSettings(raw) {
   const rawStyle = s.transitionStyle === "fade" ? "crossfade" : s.transitionStyle;
   return {
     activeTab: VALID_TABS.has(s.activeTab) ? s.activeTab : DEFAULT_SETTINGS.activeTab,
+    defaultTab: VALID_DEFAULT_TABS.has(s.defaultTab) ? s.defaultTab : DEFAULT_SETTINGS.defaultTab,
     background: VALID_BACKGROUNDS.has(s.background) ? s.background : DEFAULT_SETTINGS.background,
     showPageNumber: typeof s.showPageNumber === "boolean" ? s.showPageNumber : DEFAULT_SETTINGS.showPageNumber,
     keepScreenOn: typeof s.keepScreenOn === "boolean" ? s.keepScreenOn : DEFAULT_SETTINGS.keepScreenOn,
@@ -1738,6 +1747,7 @@ function sanitizeSettings(raw) {
         ? s.invertDoublePages
         : DEFAULT_SETTINGS.invertDoublePages,
     cropBorders: typeof s.cropBorders === "boolean" ? s.cropBorders : DEFAULT_SETTINGS.cropBorders,
+    autoWebtoon: typeof s.autoWebtoon === "boolean" ? s.autoWebtoon : DEFAULT_SETTINGS.autoWebtoon,
     customBrightnessEnabled:
       typeof s.customBrightnessEnabled === "boolean"
         ? s.customBrightnessEnabled
@@ -1772,7 +1782,12 @@ function createSettingsStore() {
 
   function recompute() {
     const overrides = titleMap[currentTitleId] || {};
-    state = sanitizeSettings({ ...globalDefaults, ...overrides, activeTab });
+    state = sanitizeSettings({
+      ...globalDefaults,
+      ...overrides,
+      activeTab,
+      defaultTab: globalDefaults.defaultTab,
+    });
   }
 
   function notify() {
@@ -1830,6 +1845,9 @@ function createSettingsStore() {
       if (rawTab && rawTab.kind === "text" && VALID_TABS.has(rawTab.text)) {
         activeTab = rawTab.text;
       }
+      if (VALID_TABS.has(globalDefaults.defaultTab)) {
+        activeTab = globalDefaults.defaultTab;
+      }
       recompute();
       notify();
     } catch {
@@ -1884,6 +1902,8 @@ function createSettingsStore() {
   return {
     get: () => state,
     getTitleId: () => currentTitleId,
+    getInitialTab: () =>
+      VALID_TABS.has(globalDefaults.defaultTab) ? globalDefaults.defaultTab : activeTab,
     hasTitleOverrides(titleId) {
       const id = titleId || currentTitleId;
       const entry = titleMap[id];
@@ -2126,6 +2146,7 @@ function createZoomStore(fitTracker = null) {
   let panY = 0;
   let lastPageSig = "";
   let dragState = null; // { pointerId, startX, startY, startPanX, startPanY, moved, pv, shell }
+  let contextMenuPendingDismiss = false;
   let suppressClickUntil = 0;
   let panRaf = 0;
   let panListener = null;
@@ -2413,18 +2434,31 @@ function createZoomStore(fitTracker = null) {
     return prev.moved;
   }
 
+  const onContextMenu = () => {
+    endDrag();
+    contextMenuPendingDismiss = true;
+  };
+
+  const onZoomKeyDown = (event) => {
+    if (event.key === "Escape") {
+      contextMenuPendingDismiss = false;
+    }
+  };
+
   const onPointerDown = (event) => {
     if (dragState) endDrag();
+    // Never intercept the click that dismisses an open context menu, popover, or dialog.
+    if (contextMenuPendingDismiss) {
+      if (event.button !== 2) contextMenuPendingDismiss = false;
+      return;
+    }
+    if (hasOpenReaderDialogOrPopover()) return;
     if (event.button !== 0 || event.isPrimary === false || targetPct === null) return;
     const factor = targetPct / (basePct || 100);
     if (factor <= 1.001) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    if (
-      target.closest(
-        "a, input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [data-slot='popover-content'], [data-slot='dialog-content'], [data-slot='reader-bar'], [data-slot='reader-bottom-bar'], [data-slot='reader-side-panel'], [data-bmr-root]"
-      )
-    ) {
+    if (target.closest(CHROME_TARGET_SELECTOR)) {
       return;
     }
     const pv = target.closest(PAGED_VIEW_SELECTOR);
@@ -2498,11 +2532,15 @@ function createZoomStore(fitTracker = null) {
   };
 
   const onWindowBlur = () => {
+    contextMenuPendingDismiss = false;
     endDrag();
   };
 
   const onVisibilityChange = () => {
-    if (document.visibilityState !== "visible") endDrag();
+    if (document.visibilityState !== "visible") {
+      contextMenuPendingDismiss = false;
+      endDrag();
+    }
   };
 
   const onClickCapture = (event) => {
@@ -2514,6 +2552,8 @@ function createZoomStore(fitTracker = null) {
     }
   };
 
+  window.addEventListener("contextmenu", onContextMenu, true);
+  window.addEventListener("keydown", onZoomKeyDown, true);
   window.addEventListener("pointerdown", onPointerDown, true);
   window.addEventListener("mousedown", onMouseDown, true);
   window.addEventListener("pointermove", onPointerMove, true);
@@ -2648,6 +2688,8 @@ function createZoomStore(fitTracker = null) {
       }
       panListener = null;
       endDrag();
+      window.removeEventListener("contextmenu", onContextMenu, true);
+      window.removeEventListener("keydown", onZoomKeyDown, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("mousedown", onMouseDown, true);
       window.removeEventListener("pointermove", onPointerMove, true);
@@ -3366,7 +3408,7 @@ function classifyMetadataObject(rootObj) {
   return { match: false, reason: "none", originJp: hasOriginJp };
 }
 
-function createWebtoonController() {
+function createWebtoonController(settingsStore) {
   const MAX_SWITCH_ATTEMPTS = 4;
   const MAX_PROBE_PAGES = 6;
   const MAX_PROBE_CONCURRENCY = 1;
@@ -3737,8 +3779,12 @@ function createWebtoonController() {
     turnOffGapInPopover();
   }
 
+  function isEnabled() {
+    return Boolean(settingsStore?.get?.().autoWebtoon);
+  }
+
   async function attemptSwitchToContinuous() {
-    if (disposed || appliedForSeries || userOverrodeForSeries || switchInFlight) return;
+    if (disposed || !isEnabled() || appliedForSeries || userOverrodeForSeries || switchInFlight) return;
     if (isReaderContinuousMode()) {
       appliedForSeries = true;
       return;
@@ -3783,7 +3829,7 @@ function createWebtoonController() {
       switchInFlight = false;
     }
 
-    if (disposed || userOverrodeForSeries) return;
+    if (disposed || !isEnabled() || userOverrodeForSeries) return;
     if (isReaderContinuousMode()) {
       appliedForSeries = true;
       clearRetryTimer();
@@ -3797,7 +3843,7 @@ function createWebtoonController() {
   }
 
   function scheduleSwitchAttempt(delayMs) {
-    if (disposed || appliedForSeries || userOverrodeForSeries) return;
+    if (disposed || !isEnabled() || appliedForSeries || userOverrodeForSeries) return;
     clearRetryTimer();
     retryTimer = window.setTimeout(() => {
       retryTimer = 0;
@@ -3806,7 +3852,7 @@ function createWebtoonController() {
   }
 
   function evaluateImagesAndMaybeSwitch() {
-    if (disposed || appliedForSeries || userOverrodeForSeries) return;
+    if (disposed || !isEnabled() || appliedForSeries || userOverrodeForSeries) return;
     if (isReaderContinuousMode()) {
       appliedForSeries = true;
       clearRetryTimer();
@@ -3856,6 +3902,11 @@ function createWebtoonController() {
 
   function check() {
     if (disposed) return;
+    if (!isEnabled()) {
+      clearRetryTimer();
+      cancelProbes();
+      return;
+    }
     syncSeriesState();
     if (appliedForSeries || userOverrodeForSeries) return;
     if (isReaderContinuousMode()) {
@@ -4280,9 +4331,12 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   const cache = new Map(); // src -> { status, topFrac, rightFrac, bottomFrac, leftFrac }
   const pendingTimers = new WeakMap(); // img -> timeoutId
   const watchedLoadImgs = new WeakSet();
+  const decodingImgs = new WeakMap(); // img -> src
+  const decodedOk = new WeakMap(); // img -> src
   const spreadStages = new Map(); // viewEl -> { stage, leftSlot, leftImg, rightSlot, rightImg, tintEl, sig, probeSig, sx, sy, originLeft, originTop, snapshotItems }
   const spreadStyleObservers = new Map(); // viewEl -> MutationObserver
   const seamMarked = new Map(); // el -> { side, txCss }
+  let lastSessionKey = "";
   let scratchCanvas = null;
   let scratchCtx = null;
   let corsBlockedCount = 0;
@@ -4292,6 +4346,88 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   const lastObservedSizes = new WeakMap();
   const observedViews = new WeakSet();
   const listeners = new Set();
+
+  function resolveImgSrc(img) {
+    if (!img) return { src: "", attrSrc: "", curSrc: "", swapping: false };
+    const rawAttr = (img.getAttribute("src") || "").trim();
+    let attrSrc = rawAttr;
+    if (rawAttr && !rawAttr.startsWith("data:") && !rawAttr.startsWith("blob:")) {
+      try {
+        attrSrc = new URL(rawAttr, window.location.href).href;
+      } catch {
+        attrSrc = rawAttr;
+      }
+    }
+    const curSrc = img.currentSrc || "";
+    const hasSrcset = img.hasAttribute("srcset");
+    // Recycled <img> elements keep the previous page's currentSrc until the new src loads.
+    const swapping = Boolean(attrSrc && curSrc && !hasSrcset && attrSrc !== curSrc);
+    const src = swapping ? attrSrc : curSrc || attrSrc;
+    return { src, attrSrc, curSrc, swapping };
+  }
+
+  function syncSessionCache() {
+    const bridge = getReaderBridge();
+    const ctx = bridge?.context;
+    const key = `${bridge?.pagesSessionKey || ""}|${ctx?.sessionId || ""}|${ctx?.itemId || ""}|${ctx?.childId || ""}`;
+    if (key !== lastSessionKey) {
+      if (lastSessionKey) {
+        cache.clear();
+      }
+      lastSessionKey = key;
+    }
+  }
+
+  function ensureReadyForAnalysis(img, src) {
+    if (!img || !src) return false;
+    if (cache.has(src)) return true;
+    if (decodedOk.get(img) === src) return true;
+    if (typeof img.decode !== "function") return true;
+    if (decodingImgs.get(img) === src) return false;
+
+    decodingImgs.set(img, src);
+    img.decode().then(
+      () => {
+        if (decodingImgs.get(img) === src) decodingImgs.delete(img);
+        if (!img.isConnected) return;
+        const info = resolveImgSrc(img);
+        if (info.swapping || info.src !== src || !img.complete || img.naturalWidth <= 0) {
+          return;
+        }
+        decodedOk.set(img, src);
+        analyzeImage(img, src);
+        apply();
+      },
+      () => {
+        if (decodingImgs.get(img) === src) decodingImgs.delete(img);
+        if (!img.isConnected) return;
+        const info = resolveImgSrc(img);
+        if (info.src === src) {
+          clearPending(img);
+          clearImg(img);
+        }
+      }
+    );
+    return false;
+  }
+
+  function getHorizontalClipCap(img, bw, remainW) {
+    if (bw <= 1 || remainW <= 0.05) return Infinity;
+    let cap = Infinity;
+    let node = img?.parentElement;
+    for (let i = 0; i < 4 && node && node !== document.body; i += 1) {
+      if (node.matches(`${PAGED_VIEW_SELECTOR}, [data-slot="continuous-view"]`)) break;
+      const ox = window.getComputedStyle(node).overflowX;
+      if (ox === "hidden" || ox === "clip") {
+        const cw = node.clientWidth;
+        if (cw > 1) {
+          cap = Math.min(cap, Math.max(1, cw / (bw * remainW)));
+        }
+      }
+      node = node.parentElement;
+    }
+    return cap;
+  }
 
   const detectFitMode = (viewEl, img, viewRect, isContinuous) =>
     fitTracker
@@ -4690,7 +4826,8 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       scaleX = s;
       scaleY = s;
     } else if (fitMode === "height") {
-      const s = clamp(1 / remainH, 1, 2.5);
+      const clipCap = getHorizontalClipCap(img, bw, remainW);
+      const s = clamp(Math.min(1 / remainH, clipCap), 1, 2.5);
       scaleX = s;
       scaleY = s;
     } else if (fitMode === "stretch") {
@@ -5192,6 +5329,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   }
 
   function apply() {
+    syncSessionCache();
     const enabled = settingsStore.get().cropBorders;
     const views = document.querySelectorAll(`${PAGED_VIEW_SELECTOR}, [data-slot="continuous-view"]`);
     // Clean up entries for detached views.
@@ -5228,15 +5366,32 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
           if (img.hasAttribute("data-bmr-cropped")) clearImg(img);
         }
 
-        const allReady = imgs.every((img) => img.complete && img.naturalWidth > 0);
+        const srcInfos = imgs.map((img) => resolveImgSrc(img));
+        const allReady = imgs.every((img, idx) => {
+          const si = srcInfos[idx];
+          return Boolean(si.src && !si.swapping && img.complete && img.naturalWidth > 0);
+        });
         if (!allReady) {
           // Hide (don't destroy) stage to avoid DOM churn and childList observer cascades.
           hideSpreadStage(view);
           clearSeamMarks(view);
-          for (const img of imgs) {
+          for (let i = 0; i < imgs.length; i += 1) {
+            const img = imgs[i];
+            const si = srcInfos[i];
             watchImgLoad(img);
-            const src = img.currentSrc || img.getAttribute("src") || "";
-            if (src) markPending(img);
+            if (si.swapping) decodedOk.delete(img);
+            if (si.src) markPending(img);
+          }
+          continue;
+        }
+
+        const allDecoded = imgs.every((img, idx) => ensureReadyForAnalysis(img, srcInfos[idx].src));
+        if (!allDecoded) {
+          hideSpreadStage(view);
+          clearSeamMarks(view);
+          for (let i = 0; i < imgs.length; i += 1) {
+            watchImgLoad(imgs[i]);
+            if (!cache.has(srcInfos[i].src)) markPending(imgs[i]);
           }
           continue;
         }
@@ -5249,7 +5404,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
         const pair = findSpreadPairSiblings(view, imgs[0], imgs[1]);
         const csMap = new Map();
         const measured = imgs.map((img, idx) => {
-          const src = img.currentSrc || img.getAttribute("src") || "";
+          const src = srcInfos[idx].src;
           const info = analyzeImage(img, src) || ZERO_INFO;
           const r = img.getBoundingClientRect();
           const cs = window.getComputedStyle(img);
@@ -5333,12 +5488,24 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       const isContinuous = !isPaged;
       for (const img of imgs) {
         watchImgLoad(img);
-        const src = img.currentSrc || img.getAttribute("src") || "";
+        const si = resolveImgSrc(img);
+        const src = si.src;
         if (!src) continue;
-        if (!img.complete || img.naturalWidth <= 0) {
+        if (si.swapping || !img.complete || img.naturalWidth <= 0) {
+          if (si.swapping) decodedOk.delete(img);
           // Only suppress visibility on paged-view when crop is enabled & src changed.
+          if (isPaged && (si.swapping || !img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`))) {
+            markPending(img);
+          } else if (si.swapping) {
+            clearImg(img);
+          }
+          continue;
+        }
+        if (!ensureReadyForAnalysis(img, src)) {
           if (isPaged && !img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`)) {
             markPending(img);
+          } else if (!img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`)) {
+            clearImg(img);
           }
           continue;
         }
@@ -5382,9 +5549,9 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     const imgs = getVisiblePagedImages(viewEl);
     if (imgs.length === 0) return false;
     for (const img of imgs) {
-      if (!img.complete || img.naturalWidth <= 0) return false;
-      const src = img.currentSrc || img.getAttribute("src") || "";
-      if (src && !cache.has(src)) return false;
+      const si = resolveImgSrc(img);
+      if (si.swapping || !img.complete || img.naturalWidth <= 0) return false;
+      if (si.src && !cache.has(si.src)) return false;
     }
     return true;
   }
@@ -5432,9 +5599,13 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       })
     : () => {};
   const onBridgeContext = () => {
+    syncSessionCache();
     if (settingsStore.get().cropBorders) {
       apply();
     }
+  };
+  const onBridgePages = () => {
+    syncSessionCache();
   };
   const onScroll = () => {
     if (settingsStore.get().cropBorders && spreadStages.size > 0) {
@@ -5442,11 +5613,13 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     }
   };
   window.addEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
+  window.addEventListener(BRIDGE_PAGES_EVENT, onBridgePages);
   window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
   function destroy() {
     unsubFit();
     window.removeEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
+    window.removeEventListener(BRIDGE_PAGES_EVENT, onBridgePages);
     window.removeEventListener("scroll", onScroll, true);
     if (resizeRaf) {
       window.cancelAnimationFrame(resizeRaf);
@@ -5476,9 +5649,10 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     },
     markPendingOnSwap(img) {
       if (!settingsStore.get().cropBorders || !img) return;
-      const src = img.currentSrc || img.getAttribute("src") || "";
-      if (!src) return;
-      if (img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`)) return;
+      const si = resolveImgSrc(img);
+      if (!si.src) return;
+      if (!si.swapping && img.getAttribute("data-bmr-crop-sig")?.startsWith(`${si.src}|`)) return;
+      decodedOk.delete(img);
       markPending(img);
     },
     getStatus: () => ({ corsBlockedCount, croppedCount }),
@@ -5964,11 +6138,13 @@ function isPagedViewScrollable(pagedView) {
 }
 
 function hasOpenReaderDialogOrPopover() {
-  for (const el of document.querySelectorAll(
-    '[data-slot="popover-content"], [data-slot="dialog-content"], [role="dialog"], [role="menu"], [role="listbox"]'
-  )) {
+  for (const el of document.querySelectorAll(OPEN_OVERLAY_SELECTOR)) {
     if (el.closest("[data-bmr-root]")) continue;
     if (el.getAttribute("data-state") === "closed") continue;
+    if (el.hasAttribute("data-closed") || el.hasAttribute("hidden")) continue;
+    if (el.getAttribute("aria-hidden") === "true") continue;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") continue;
     const r = el.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) return true;
   }
@@ -5976,11 +6152,7 @@ function hasOpenReaderDialogOrPopover() {
 }
 
 function isReaderChromeTarget(target, pagedView, viewRect) {
-  if (
-    target.closest(
-      "a, input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox'], [role='slider'], [data-slot='popover-content'], [data-slot='dialog-content'], [data-slot='reader-bar'], [data-slot='reader-bottom-bar'], [data-slot='reader-side-panel'], [data-slot='thumbnail-strip'], [data-slot='title-bar'], [data-region='titlebar'], [data-bmr-root]"
-    )
-  ) {
+  if (target.closest(CHROME_TARGET_SELECTOR)) {
     return true;
   }
   const btn = target.closest("button, [role='button']");
@@ -6005,6 +6177,8 @@ function createTapZonesController(settingsStore) {
   let downY = 0;
   let activeTap = null; // { target, x, y, pointerId, scrollable, blocked }
   let bypassNext = false;
+  let contextMenuPendingDismiss = false;
+  let bypassClickForDismiss = false;
   let previewEl = null;
   let previewTimer = 0;
 
@@ -6142,11 +6316,47 @@ function createTapZonesController(settingsStore) {
     return { target, pagedView, rect, settings: s };
   }
 
+  const onContextMenu = () => {
+    activeTap = null;
+    contextMenuPendingDismiss = true;
+    bypassClickForDismiss = false;
+  };
+
+  const onTapKeyDown = (event) => {
+    if (event.key === "Escape") {
+      contextMenuPendingDismiss = false;
+      bypassClickForDismiss = false;
+    }
+  };
+
+  const onWindowBlur = () => {
+    activeTap = null;
+    contextMenuPendingDismiss = false;
+    bypassClickForDismiss = false;
+  };
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState !== "visible") {
+      activeTap = null;
+      contextMenuPendingDismiss = false;
+      bypassClickForDismiss = false;
+    }
+  };
+
   // Block native pointer/mouse/touch handlers without preventDefault so click fires.
   const onPointerDown = (event) => {
     downX = event.clientX;
     downY = event.clientY;
     activeTap = null;
+    bypassClickForDismiss = false;
+
+    if (contextMenuPendingDismiss) {
+      if (event.button !== 2) {
+        contextMenuPendingDismiss = false;
+        bypassClickForDismiss = true;
+      }
+      return;
+    }
 
     const info = resolveEligibleTap(event);
     if (!info) return;
@@ -6229,6 +6439,11 @@ function createTapZonesController(settingsStore) {
 
   const onClick = (event) => {
     if (bypassNext) return;
+    if (bypassClickForDismiss) {
+      bypassClickForDismiss = false;
+      activeTap = null;
+      return;
+    }
     // Leave keyboard-triggered clicks (Enter/Space) untouched.
     if (event.detail === 0) return;
 
@@ -6263,6 +6478,10 @@ function createTapZonesController(settingsStore) {
     dispatchReaderTurnKey(key);
   };
 
+  window.addEventListener("contextmenu", onContextMenu, true);
+  window.addEventListener("keydown", onTapKeyDown, true);
+  window.addEventListener("blur", onWindowBlur);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("pointerdown", onPointerDown, true);
   window.addEventListener("mousedown", onMouseDown, true);
   window.addEventListener("pointerup", onPointerUp, true);
@@ -6275,6 +6494,10 @@ function createTapZonesController(settingsStore) {
     destroy() {
       if (previewTimer) window.clearTimeout(previewTimer);
       if (previewEl) previewEl.remove();
+      window.removeEventListener("contextmenu", onContextMenu, true);
+      window.removeEventListener("keydown", onTapKeyDown, true);
+      window.removeEventListener("blur", onWindowBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("mousedown", onMouseDown, true);
       window.removeEventListener("pointerup", onPointerUp, true);
@@ -9083,11 +9306,13 @@ function findNativePageShadow(popoverBody) {
 
 function isSpreadModeActive(popoverBody) {
   if (findNativePageShadow(popoverBody)) return true;
-  if (popoverBody) {
-    const txt = (popoverBody.textContent || "").toLowerCase();
-    if (txt.includes("first page") || txt.includes("shift spread") || txt.includes("page shadow")) {
-      return true;
-    }
+  if (
+    popoverBody &&
+    findLeafByRegex(popoverBody, /^(?:first\s+page|shift\s+spreads?|page\s+shadow):?$/i, {
+      excludeButtons: true,
+    })
+  ) {
+    return true;
   }
   const pv = document.querySelector(PAGED_VIEW_SELECTOR);
   if (pv) {
@@ -9214,6 +9439,14 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
   });
   invertSpreadToggle.row.hidden = true;
 
+  // 4c. Auto-detect webtoons (opt-in so app layout/fit/gap defaults are preserved)
+  const autoWebtoonToggle = buildToggleRow({
+    label: "Auto-detect webtoons",
+    hint: "Switches tall vertical strips to Continuous mode",
+    checked: initial.autoWebtoon,
+    onChange: (checked) => settingsStore.update({ autoWebtoon: checked }),
+  });
+
   // 5. Show page number
   const pageNumToggle = buildToggleRow({
     label: "Show page number",
@@ -9331,6 +9564,7 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
   zoneSub.appendChild(zoneSmallerToggle.row);
   zoneSub.appendChild(pageShadowToggle.row);
   zoneSub.appendChild(invertSpreadToggle.row);
+  zoneSub.appendChild(autoWebtoonToggle.row);
   zoneSub.appendChild(pageNumToggle.row);
   zoneSub.appendChild(wakeToggle.row);
   zoneSub.appendChild(autoScrollToggle.row);
@@ -9351,6 +9585,7 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     zoneSmallerToggle.refreshTemplate();
     pageShadowToggle.refreshTemplate();
     invertSpreadToggle.refreshTemplate();
+    autoWebtoonToggle.refreshTemplate();
     pageNumToggle.refreshTemplate();
     wakeToggle.refreshTemplate();
     autoScrollToggle.refreshTemplate();
@@ -9367,6 +9602,7 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     zoneInvertToggle.setChecked(s.tapZoneInvert);
     zoneSmallerToggle.setChecked(s.tapZoneSmaller);
     invertSpreadToggle.setChecked(s.invertDoublePages);
+    autoWebtoonToggle.setChecked(s.autoWebtoon);
     pageNumToggle.setChecked(s.showPageNumber);
     wakeToggle.setChecked(wakeSupported && s.keepScreenOn);
     autoScrollToggle.setChecked(s.autoScrollEnabled);
@@ -10950,13 +11186,18 @@ function enhanceSettingsPopover(popoverBody, settingsStore, wakeLock, ctx, zoomI
 
   // Apply active tab attribute before mounting tabBar/panels so inactive tabs stay hidden.
   placeKeysActions(typoResult.keysBtn);
-  applyActiveTab(settingsStore.get().activeTab);
+  const openingTab = settingsStore.getInitialTab();
+  let lastStoreActiveTab = settingsStore.get().activeTab;
+  applyActiveTab(openingTab);
   popoverBody.insertBefore(tabBar, popoverBody.firstChild);
   placeReadingInlineControls();
   syncNativePageShadow();
 
   const unsubscribe = settingsStore.subscribe((s) => {
-    applyActiveTab(s.activeTab);
+    if (s.activeTab !== lastStoreActiveTab) {
+      lastStoreActiveTab = s.activeTab;
+      applyActiveTab(s.activeTab);
+    }
   });
 
   const observer = new MutationObserver((mutations) => {
@@ -11704,7 +11945,7 @@ export default function surface({ page }) {
   const cropBorders = createCropBordersController(settingsStore, filters, fitTracker);
   const preloader = createPagePreloader(settingsStore, cropBorders);
   const transitions = createPageTransitionController(settingsStore, cropBorders, preloader, filters);
-  const webtoon = createWebtoonController();
+  const webtoon = createWebtoonController(settingsStore);
   const zoomStart = createZoomStartController();
   const tapZones = createTapZonesController(settingsStore);
   const autoScroll = createAutoScrollController(page, settingsStore);
@@ -11756,7 +11997,11 @@ export default function surface({ page }) {
     } else {
       transitions.check(true);
     }
-    webtoon.check();
+    if (!s.autoWebtoon) {
+      webtoon.reset();
+    } else {
+      webtoon.check();
+    }
     zoomStart.apply(false);
     preloader.refresh();
   }

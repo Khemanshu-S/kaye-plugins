@@ -4,9 +4,14 @@
  */
 
 const BRIDGE_DEFAULTS_KEY = "defaults:v1";
+const BRIDGE_PROFILES_KEY = "color-profiles:v1";
+const BRIDGE_SORT_KEY = "chapters-sort:v1";
 const DEFAULTS_EVENT = "bmr:defaults-changed";
+const COLOR_PROFILES_EVENT = "bmr:color-profiles-changed";
+const CHAPTERS_SORT_EVENT = "bmr:chapters-sort-changed";
 
 const DEFAULT_READER_SETTINGS = {
+  defaultTab: "last",
   background: "auto",
   animateTransitions: false,
   transitionStyle: "slide",
@@ -15,6 +20,7 @@ const DEFAULT_READER_SETTINGS = {
   tapZoneSmaller: false,
   invertDoublePages: false,
   cropBorders: false,
+  autoWebtoon: false,
   showPageNumber: true,
   keepScreenOn: false,
   autoScrollEnabled: false,
@@ -32,6 +38,7 @@ const DEFAULT_READER_SETTINGS = {
   invert: false,
 };
 
+const VALID_DEFAULT_TABS = new Set(["last", "reading", "general", "filters"]);
 const VALID_BACKGROUNDS = new Set(["auto", "black", "gray", "white"]);
 const VALID_TRANSITION_STYLES = new Set(["slide", "stack", "crossfade", "zoom"]);
 const VALID_TAP_ZONES = new Set(["default", "left-right", "l-shaped", "kindle-ish"]);
@@ -286,6 +293,17 @@ export const styles = `
   background: color-mix(in srgb, var(--muted, rgba(255, 255, 255, 0.04)) 36%, transparent);
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--primary, #f4f4f5) 45%, transparent);
   box-sizing: border-box;
+  transition: opacity 140ms ease, box-shadow 140ms ease;
+}
+
+[data-bmr-s-subpanel][data-dimmed="true"] {
+  opacity: 0.62;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--border, #ffffff) 55%, transparent);
+}
+
+[data-bmr-s-subpanel][data-dimmed="true"]:hover,
+[data-bmr-s-subpanel][data-dimmed="true"]:focus-within {
+  opacity: 1;
 }
 
 [data-bmr-s-subrow] {
@@ -380,6 +398,11 @@ export const styles = `
   grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
   padding: 2px;
+}
+
+[data-bmr-s-seg][data-cols="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: min(100%, 236px);
 }
 
 [data-bmr-s-seg-btn] {
@@ -901,6 +924,223 @@ export const styles = `
   background: color-mix(in srgb, var(--destructive, #ef4444) 24%, transparent);
 }
 
+/* ── Saved color filter profiles manager ──────────────────────────────── */
+[data-bmr-s-profiles-head] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+[data-bmr-s-profiles-title-wrap] {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+[data-bmr-s-profiles-count] {
+  font-size: 11.5px;
+  color: var(--muted-foreground, rgba(255, 255, 255, 0.56));
+  font-variant-numeric: tabular-nums;
+}
+
+[data-bmr-s-profiles-form] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: calc(var(--radius, 10px) + 2px);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--background, rgba(0, 0, 0, 0.2));
+}
+
+[data-bmr-s-profiles-form][data-invalid="true"] {
+  border-color: color-mix(in srgb, var(--destructive, #ef4444) 70%, transparent);
+}
+
+[data-bmr-s-text-input] {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  margin: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  background: var(--muted, rgba(255, 255, 255, 0.06));
+  color: var(--foreground, #f4f4f5);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+[data-bmr-s-text-input]:focus {
+  border-color: var(--ring, rgba(255, 255, 255, 0.5));
+}
+
+[data-bmr-s-text-input][data-invalid="true"] {
+  border-color: color-mix(in srgb, var(--destructive, #ef4444) 80%, transparent);
+}
+
+[data-bmr-s-profiles-error] {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #f87171;
+}
+
+[data-bmr-s-profiles-box] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: calc(var(--radius, 10px) + 2px);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--background, rgba(0, 0, 0, 0.25)) 60%, transparent);
+  box-sizing: border-box;
+}
+
+[data-bmr-s-profiles-empty] {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground, rgba(255, 255, 255, 0.54));
+}
+
+[data-bmr-s-profile-row] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+[data-bmr-s-profile-row]:hover {
+  background: var(--muted, rgba(255, 255, 255, 0.07));
+}
+
+[data-bmr-s-profile-row][data-active="true"] {
+  border-color: color-mix(in srgb, var(--primary, #f4f4f5) 38%, transparent);
+  background: color-mix(in srgb, var(--primary, #f4f4f5) 10%, transparent);
+}
+
+[data-bmr-s-profile-apply] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground, #f4f4f5);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-bmr-s-profile-swatch] {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+  background-image:
+    linear-gradient(45deg, #555 25%, transparent 25%),
+    linear-gradient(-45deg, #555 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #555 75%),
+    linear-gradient(-45deg, transparent 75%, #555 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+  background-color: #2b2b30;
+}
+
+[data-bmr-s-profile-swatch] > span {
+  position: absolute;
+  inset: 0;
+}
+
+[data-bmr-s-profile-copy] {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+[data-bmr-s-profile-name] {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--foreground, #f4f4f5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-bmr-s-profile-meta] {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted-foreground, rgba(255, 255, 255, 0.56));
+  font-variant-numeric: tabular-nums;
+}
+
+[data-bmr-s-profile-actions] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+[data-bmr-s-icon-btn] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground, rgba(255, 255, 255, 0.68));
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, opacity 110ms ease;
+}
+
+[data-bmr-s-icon-btn]:hover:not(:disabled) {
+  background: var(--muted, rgba(255, 255, 255, 0.14));
+  color: var(--foreground, #f4f4f5);
+}
+
+[data-bmr-s-icon-btn]:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+[data-bmr-s-icon-btn][data-danger="true"] {
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+}
+
+[data-bmr-s-icon-btn][data-confirm="true"] {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+[data-bmr-s-icon-btn] svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-bmr-s-seg-btn],
   [data-bmr-s-step-btn],
@@ -996,6 +1236,9 @@ function sanitizeDefaults(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   const rawStyle = s.transitionStyle === "fade" ? "crossfade" : s.transitionStyle;
   return {
+    defaultTab: VALID_DEFAULT_TABS.has(s.defaultTab)
+      ? s.defaultTab
+      : DEFAULT_READER_SETTINGS.defaultTab,
     background: VALID_BACKGROUNDS.has(s.background) ? s.background : DEFAULT_READER_SETTINGS.background,
     animateTransitions:
       typeof s.animateTransitions === "boolean"
@@ -1017,6 +1260,8 @@ function sanitizeDefaults(raw) {
         : DEFAULT_READER_SETTINGS.invertDoublePages,
     cropBorders:
       typeof s.cropBorders === "boolean" ? s.cropBorders : DEFAULT_READER_SETTINGS.cropBorders,
+    autoWebtoon:
+      typeof s.autoWebtoon === "boolean" ? s.autoWebtoon : DEFAULT_READER_SETTINGS.autoWebtoon,
     showPageNumber:
       typeof s.showPageNumber === "boolean"
         ? s.showPageNumber
@@ -1053,6 +1298,60 @@ function sanitizeDefaults(raw) {
     grayscale: typeof s.grayscale === "boolean" ? s.grayscale : DEFAULT_READER_SETTINGS.grayscale,
     invert: typeof s.invert === "boolean" ? s.invert : DEFAULT_READER_SETTINGS.invert,
   };
+}
+
+function sanitizeColorProfile(raw, fallbackIndex = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const id =
+    typeof raw.id === "string" && raw.id.trim()
+      ? raw.id.trim()
+      : `cp_${Date.now().toString(36)}_${fallbackIndex}_${Math.random().toString(36).slice(2, 6)}`;
+  const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
+  return {
+    id,
+    name: rawName ? rawName.slice(0, 64) : `Filter ${fallbackIndex + 1}`,
+    r: clampInt(raw.r, 0, 255, DEFAULT_READER_SETTINGS.colorFilterR),
+    g: clampInt(raw.g, 0, 255, DEFAULT_READER_SETTINGS.colorFilterG),
+    b: clampInt(raw.b, 0, 255, DEFAULT_READER_SETTINGS.colorFilterB),
+    a: clampInt(raw.a, 0, 100, DEFAULT_READER_SETTINGS.colorFilterA),
+    blend: VALID_BLEND_MODES.has(raw.blend) ? raw.blend : DEFAULT_READER_SETTINGS.colorFilterBlend,
+  };
+}
+
+function normalizeProfileNameKey(name) {
+  return String(name || "").trim().toLowerCase();
+}
+
+function colorProfileValueKey(entry) {
+  const r = clampInt(entry?.r, 0, 255, DEFAULT_READER_SETTINGS.colorFilterR);
+  const g = clampInt(entry?.g, 0, 255, DEFAULT_READER_SETTINGS.colorFilterG);
+  const b = clampInt(entry?.b, 0, 255, DEFAULT_READER_SETTINGS.colorFilterB);
+  const a = clampInt(entry?.a, 0, 100, DEFAULT_READER_SETTINGS.colorFilterA);
+  const blend = VALID_BLEND_MODES.has(entry?.blend)
+    ? entry.blend
+    : DEFAULT_READER_SETTINGS.colorFilterBlend;
+  return `${r}|${g}|${b}|${a}|${blend}`;
+}
+
+function sanitizeColorProfilesList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seenIds = new Set();
+  const seenNames = new Set();
+  const seenValues = new Set();
+  for (let i = 0; i < raw.length; i += 1) {
+    const clean = sanitizeColorProfile(raw[i], i);
+    if (!clean) continue;
+    const nameKey = normalizeProfileNameKey(clean.name);
+    const valKey = colorProfileValueKey(clean);
+    if (seenNames.has(nameKey) || seenValues.has(valKey)) continue;
+    if (seenIds.has(clean.id)) clean.id = `${clean.id}_${i}`;
+    seenIds.add(clean.id);
+    seenNames.add(nameKey);
+    seenValues.add(valKey);
+    out.push(clean);
+  }
+  return out;
 }
 
 function readCayeValue(val) {
@@ -1198,7 +1497,7 @@ export default function surface(host) {
     );
   }
 
-  function SegmentedControl({ options, value, ariaLabel, grid, compact, onChange }) {
+  function SegmentedControl({ options, value, ariaLabel, grid, compact, cols, onChange }) {
     return h(
       "div",
       {
@@ -1207,6 +1506,7 @@ export default function surface(host) {
         "data-bmr-s-seg": "",
         "data-grid": grid || undefined,
         "data-compact": compact ? "" : undefined,
+        "data-cols": cols ? String(cols) : undefined,
       },
       options.map((opt) =>
         h(
@@ -1503,9 +1803,20 @@ export default function surface(host) {
 
   return function DefaultsSettingsPage() {
     const [settings, setSettings] = React.useState(() => ({ ...DEFAULT_READER_SETTINGS }));
+    const settingsRef = React.useRef(settings);
+    settingsRef.current = settings;
+    const [chaptersSort, setChaptersSort] = React.useState("desc");
+    const [profiles, setProfiles] = React.useState([]);
+    const [saveFormOpen, setSaveFormOpen] = React.useState(false);
+    const [saveName, setSaveName] = React.useState("");
+    const [editingId, setEditingId] = React.useState(null);
+    const [editName, setEditName] = React.useState("");
+    const [profileError, setProfileError] = React.useState("");
+    const [pendingDeleteId, setPendingDeleteId] = React.useState(null);
     const [savedTitles, setSavedTitles] = React.useState(0);
     const [status, setStatus] = React.useState("");
     const statusTimerRef = React.useRef(0);
+    const deleteTimerRef = React.useRef(0);
 
     // Hydrate strictly from account-scoped bridge.storage (IndexedDB).
     React.useEffect(() => {
@@ -1514,13 +1825,25 @@ export default function surface(host) {
         const storage = bridge?.storage;
         if (!storage) return;
         try {
-          const [rawDefaults, keys] = await Promise.all([
+          const [rawDefaults, rawSort, rawProfiles, keys] = await Promise.all([
             typeof storage.get === "function" ? storage.get(BRIDGE_DEFAULTS_KEY).catch(() => null) : null,
+            typeof storage.get === "function" ? storage.get(BRIDGE_SORT_KEY).catch(() => null) : null,
+            typeof storage.get === "function" ? storage.get(BRIDGE_PROFILES_KEY).catch(() => null) : null,
             typeof storage.keys === "function" ? storage.keys().catch(() => null) : null,
           ]);
           if (!alive) return;
           const parsed = readCayeValue(rawDefaults);
-          setSettings(parsed ? sanitizeDefaults(parsed) : { ...DEFAULT_READER_SETTINGS });
+          const nextSettings = parsed ? sanitizeDefaults(parsed) : { ...DEFAULT_READER_SETTINGS };
+          settingsRef.current = nextSettings;
+          setSettings(nextSettings);
+          setChaptersSort(rawSort && rawSort.kind === "text" && rawSort.text === "asc" ? "asc" : "desc");
+          if (rawProfiles && rawProfiles.kind === "text" && typeof rawProfiles.text === "string" && rawProfiles.text.trim()) {
+            try {
+              setProfiles(sanitizeColorProfilesList(JSON.parse(rawProfiles.text)));
+            } catch {
+              setProfiles([]);
+            }
+          }
           if (Array.isArray(keys)) {
             setSavedTitles(keys.filter((k) => typeof k === "string" && k.startsWith("title:")).length);
           }
@@ -1528,9 +1851,22 @@ export default function surface(host) {
           // Non-fatal.
         }
       })();
+      const onProfilesChanged = (event) => {
+        if (Array.isArray(event?.detail)) {
+          setProfiles(sanitizeColorProfilesList(event.detail));
+        }
+      };
+      const onSortChanged = (event) => {
+        setChaptersSort(event?.detail === "asc" ? "asc" : "desc");
+      };
+      window.addEventListener(COLOR_PROFILES_EVENT, onProfilesChanged);
+      window.addEventListener(CHAPTERS_SORT_EVENT, onSortChanged);
       return () => {
         alive = false;
+        window.removeEventListener(COLOR_PROFILES_EVENT, onProfilesChanged);
+        window.removeEventListener(CHAPTERS_SORT_EVENT, onSortChanged);
         if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+        if (deleteTimerRef.current) window.clearTimeout(deleteTimerRef.current);
       };
     }, [bridge?.storage]);
 
@@ -1549,15 +1885,124 @@ export default function surface(host) {
     }
 
     function update(patch) {
-      setSettings((prev) => {
-        const next = sanitizeDefaults({ ...prev, ...patch });
-        persistDefaults(next, "Saved");
-        return next;
-      });
+      const next = sanitizeDefaults({ ...settingsRef.current, ...patch });
+      settingsRef.current = next;
+      setSettings(next);
+      persistDefaults(next, "Saved");
+    }
+
+    function updateChaptersSort(order) {
+      const safe = order === "asc" ? "asc" : "desc";
+      setChaptersSort(safe);
+      if (bridge?.storage?.set) {
+        Promise.resolve(bridge.storage.set(BRIDGE_SORT_KEY, { kind: "text", text: safe })).catch(() => {});
+      }
+      window.dispatchEvent(new CustomEvent(CHAPTERS_SORT_EVENT, { detail: safe }));
+      flashStatus("Saved");
+    }
+
+    function persistProfiles(nextList, msg) {
+      setProfiles(nextList);
+      window.dispatchEvent(new CustomEvent(COLOR_PROFILES_EVENT, { detail: nextList }));
+      if (bridge?.storage?.set) {
+        Promise.resolve(
+          bridge.storage.set(BRIDGE_PROFILES_KEY, { kind: "text", text: JSON.stringify(nextList) })
+        ).catch(() => {});
+      }
+      if (msg) flashStatus(msg);
+    }
+
+    function nextDefaultProfileName(list) {
+      const used = new Set(list.map((p) => normalizeProfileNameKey(p.name)));
+      let n = 1;
+      while (used.has(`profile ${n}`)) n += 1;
+      return `Profile ${n}`;
+    }
+
+    function currentFilterValues(s) {
+      return {
+        r: s.colorFilterR,
+        g: s.colorFilterG,
+        b: s.colorFilterB,
+        a: s.colorFilterA,
+        blend: s.colorFilterBlend,
+      };
+    }
+
+    function openSaveProfile() {
+      setEditingId(null);
+      setPendingDeleteId(null);
+      setProfileError("");
+      setSaveName(nextDefaultProfileName(profiles));
+      setSaveFormOpen(true);
+    }
+
+    function saveCurrentProfile() {
+      const vals = currentFilterValues(settingsRef.current);
+      const valKey = colorProfileValueKey(vals);
+      const valConflict = profiles.find((p) => colorProfileValueKey(p) === valKey);
+      if (valConflict) {
+        setProfileError(`These exact values are already saved as "${valConflict.name}".`);
+        return;
+      }
+      const trimmed = saveName.trim().slice(0, 64);
+      if (!trimmed) {
+        setProfileError("Enter a profile name.");
+        return;
+      }
+      const nameKey = normalizeProfileNameKey(trimmed);
+      const nameConflict = profiles.find((p) => normalizeProfileNameKey(p.name) === nameKey);
+      if (nameConflict) {
+        setProfileError(`A profile named "${nameConflict.name}" already exists.`);
+        return;
+      }
+      const entry = sanitizeColorProfile(
+        {
+          id: `cp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+          name: trimmed,
+          ...vals,
+        },
+        profiles.length
+      );
+      if (!entry) return;
+      persistProfiles([...profiles, entry], "Profile saved");
+      setSaveFormOpen(false);
+      setSaveName("");
+      setProfileError("");
+    }
+
+    function commitProfileRename(id) {
+      const trimmed = editName.trim().slice(0, 64);
+      if (!trimmed) {
+        setEditingId(null);
+        setProfileError("");
+        return;
+      }
+      const nameKey = normalizeProfileNameKey(trimmed);
+      const conflict = profiles.find((p) => p.id !== id && normalizeProfileNameKey(p.name) === nameKey);
+      if (conflict) {
+        setProfileError(`A profile named "${conflict.name}" already exists.`);
+        return;
+      }
+      const next = profiles.map((p) => (p.id === id ? { ...p, name: trimmed } : p));
+      persistProfiles(next, "Profile renamed");
+      setEditingId(null);
+      setProfileError("");
+    }
+
+    function moveProfile(id, delta) {
+      const idx = profiles.findIndex((p) => p.id === id);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= profiles.length) return;
+      const next = [...profiles];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      persistProfiles(next, "Saved");
     }
 
     function resetDefaults() {
       const next = { ...DEFAULT_READER_SETTINGS };
+      settingsRef.current = next;
       setSettings(next);
       persistDefaults(next, "Defaults restored");
     }
@@ -1609,7 +2054,7 @@ export default function surface(host) {
           h(
             "p",
             { "data-bmr-s-subtitle": "" },
-            "Applied automatically to titles without custom overrides. Changes made inside the reader popover are saved per title."
+            "Default values for Better Manga Reader controls only. Built-in app settings (layout, direction, fit, rotation, zoom, and page shadow) stay controlled by Caye."
           )
         ),
         h(
@@ -1626,13 +2071,28 @@ export default function surface(host) {
         Card,
         {
           title: "Display & Transitions",
-          description: "Background tone, page turn animations, HUD visibility, and auto-scroll defaults.",
+          description: "Menu tab, background tone, page turn animations, HUD visibility, and auto-scroll defaults.",
           iconPaths: [
             { tag: "rect", x: 2, y: 3, width: 20, height: 14, rx: 2 },
             { d: "M8 21h8" },
             { d: "M12 17v4" },
           ],
         },
+        h(Row, {
+          label: "Default reader menu tab",
+          description: "Which tab opens first in the reader settings popover",
+          control: h(SegmentedControl, {
+            ariaLabel: "Default reader menu tab",
+            value: settings.defaultTab,
+            options: [
+              { value: "last", label: "Last" },
+              { value: "reading", label: "Reading" },
+              { value: "general", label: "General" },
+              { value: "filters", label: "Filters" },
+            ],
+            onChange: (value) => update({ defaultTab: value }),
+          }),
+        }),
         h(Row, {
           label: "Background color",
           description: "Floating bars stay dark over the White background",
@@ -1654,28 +2114,33 @@ export default function surface(host) {
           checked: settings.animateTransitions,
           onChange: (checked) => update({ animateTransitions: checked }),
         }),
-        settings.animateTransitions
-          ? h(
+        h(
+          "div",
+          { "data-bmr-s-subpanel": "", "data-dimmed": settings.animateTransitions ? "false" : "true" },
+          h(
+            "div",
+            { "data-bmr-s-subrow": "" },
+            h(
               "div",
-              { "data-bmr-s-subpanel": "" },
-              h(
-                "div",
-                { "data-bmr-s-subrow": "" },
-                h("span", { "data-bmr-s-label": "" }, "Transition style"),
-                h(SegmentedControl, {
-                  ariaLabel: "Default page transition style",
-                  value: settings.transitionStyle,
-                  options: [
-                    { value: "slide", label: "Slide" },
-                    { value: "stack", label: "Stack" },
-                    { value: "crossfade", label: "Fade" },
-                    { value: "zoom", label: "Zoom" },
-                  ],
-                  onChange: (value) => update({ transitionStyle: value }),
-                })
-              )
-            )
-          : null,
+              { "data-bmr-s-row-copy": "" },
+              h("span", { "data-bmr-s-label": "" }, "Transition style"),
+              !settings.animateTransitions
+                ? h("span", { "data-bmr-s-hint": "" }, "Used when page transitions are enabled")
+                : null
+            ),
+            h(SegmentedControl, {
+              ariaLabel: "Default page transition style",
+              value: settings.transitionStyle,
+              options: [
+                { value: "slide", label: "Slide" },
+                { value: "stack", label: "Stack" },
+                { value: "crossfade", label: "Fade" },
+                { value: "zoom", label: "Zoom" },
+              ],
+              onChange: (value) => update({ transitionStyle: value }),
+            })
+          )
+        ),
         h(ToggleRow, {
           label: "Show page number",
           description: "Displays the bottom Page X of Y indicator while reading",
@@ -1694,40 +2159,38 @@ export default function surface(host) {
           checked: settings.autoScrollEnabled,
           onChange: (checked) => update({ autoScrollEnabled: checked }),
         }),
-        settings.autoScrollEnabled
-          ? h(
-              "div",
-              { "data-bmr-s-subpanel": "" },
-              h(
-                "div",
-                { "data-bmr-s-dual-grid": "" },
-                h(SliderBlock, {
-                  label: "Scroll speed",
-                  hint: "Continuous",
-                  value: settings.autoScrollSpeed,
-                  defaultValue: DEFAULT_READER_SETTINGS.autoScrollSpeed,
-                  min: 10,
-                  max: 400,
-                  buttonStep: 10,
-                  unit: "px/s",
-                  ariaLabel: "auto-scroll speed",
-                  onChange: (val) => update({ autoScrollSpeed: val }),
-                }),
-                h(SliderBlock, {
-                  label: "Page delay",
-                  hint: "Paged & spread",
-                  value: settings.autoScrollPageDelay,
-                  defaultValue: DEFAULT_READER_SETTINGS.autoScrollPageDelay,
-                  min: 1,
-                  max: 60,
-                  buttonStep: 5,
-                  unit: "s",
-                  ariaLabel: "auto-scroll page delay",
-                  onChange: (val) => update({ autoScrollPageDelay: val }),
-                })
-              )
-            )
-          : null
+        h(
+          "div",
+          { "data-bmr-s-subpanel": "", "data-dimmed": settings.autoScrollEnabled ? "false" : "true" },
+          h(
+            "div",
+            { "data-bmr-s-dual-grid": "" },
+            h(SliderBlock, {
+              label: "Scroll speed",
+              hint: "Continuous",
+              value: settings.autoScrollSpeed,
+              defaultValue: DEFAULT_READER_SETTINGS.autoScrollSpeed,
+              min: 10,
+              max: 400,
+              buttonStep: 10,
+              unit: "px/s",
+              ariaLabel: "auto-scroll speed",
+              onChange: (val) => update({ autoScrollSpeed: val }),
+            }),
+            h(SliderBlock, {
+              label: "Page delay",
+              hint: "Paged & spread",
+              value: settings.autoScrollPageDelay,
+              defaultValue: DEFAULT_READER_SETTINGS.autoScrollPageDelay,
+              min: 1,
+              max: 60,
+              buttonStep: 5,
+              unit: "s",
+              ariaLabel: "auto-scroll page delay",
+              onChange: (val) => update({ autoScrollPageDelay: val }),
+            })
+          )
+        )
       ),
 
       // 2. Click / Tap Zones
@@ -1780,17 +2243,31 @@ export default function surface(host) {
         )
       ),
 
-      // 3. Pages
+      // 3. Pages & Chapters
       h(
         Card,
         {
-          title: "Pages",
-          description: "Border trimming and spread pairing. Tall webtoon strips switch to Continuous vertical mode automatically.",
+          title: "Pages & Chapters",
+          description: "Plugin-added page controls and chapter list defaults. App layout defaults are respected unless Auto-detect webtoons is enabled.",
           iconPaths: [
             { d: "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" },
             { d: "M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" },
           ],
         },
+        h(Row, {
+          label: "Chapter list sort order",
+          description: "Default order used in the reader Chapters picker",
+          control: h(SegmentedControl, {
+            ariaLabel: "Default chapter list sort order",
+            cols: 2,
+            value: chaptersSort,
+            options: [
+              { value: "desc", label: "Newest first" },
+              { value: "asc", label: "Oldest first" },
+            ],
+            onChange: updateChaptersSort,
+          }),
+        }),
         h(ToggleRow, {
           label: "Invert double pages",
           description: "Swaps left and right page order in spread mode",
@@ -1802,6 +2279,12 @@ export default function surface(host) {
           description: "Trims pure white margins on all 4 sides and closes the spread seam",
           checked: settings.cropBorders,
           onChange: (checked) => update({ cropBorders: checked }),
+        }),
+        h(ToggleRow, {
+          label: "Auto-detect webtoons",
+          description: "Automatically switches tall vertical-strip titles to Continuous mode, Original fit, and no page gap (off by default)",
+          checked: settings.autoWebtoon,
+          onChange: (checked) => update({ autoWebtoon: checked }),
         })
       ),
 
@@ -1810,7 +2293,7 @@ export default function surface(host) {
         Card,
         {
           title: "Filters",
-          description: "Default brightness, RGBA color tint, grayscale, and invert. Saved color filter profiles are shared across titles in the reader Filters tab.",
+          description: "Default brightness, RGBA color tint, grayscale, invert, and saved color filter profiles.",
           iconPaths: [
             { tag: "circle", cx: 12, cy: 12, r: 9 },
             { d: "M12 3a9 9 0 0 0 0 18z", fill: "currentColor", opacity: 0.25 },
@@ -1825,23 +2308,22 @@ export default function surface(host) {
           checked: settings.customBrightnessEnabled,
           onChange: (checked) => update({ customBrightnessEnabled: checked }),
         }),
-        settings.customBrightnessEnabled
-          ? h(
-              "div",
-              { "data-bmr-s-subpanel": "" },
-              h(SliderBlock, {
-                label: "Brightness",
-                value: settings.customBrightness,
-                defaultValue: DEFAULT_READER_SETTINGS.customBrightness,
-                min: 10,
-                max: 200,
-                buttonStep: 5,
-                unit: "%",
-                ariaLabel: "brightness",
-                onChange: (val) => update({ customBrightness: val }),
-              })
-            )
-          : null,
+        h(
+          "div",
+          { "data-bmr-s-subpanel": "", "data-dimmed": settings.customBrightnessEnabled ? "false" : "true" },
+          h(SliderBlock, {
+            label: "Brightness",
+            hint: settings.customBrightnessEnabled ? undefined : "Used when enabled",
+            value: settings.customBrightness,
+            defaultValue: DEFAULT_READER_SETTINGS.customBrightness,
+            min: 10,
+            max: 200,
+            buttonStep: 5,
+            unit: "%",
+            ariaLabel: "brightness",
+            onChange: (val) => update({ customBrightness: val }),
+          })
+        ),
         h(ToggleRow, {
           label: "Custom color filter",
           description: settings.colorFilterEnabled
@@ -1850,90 +2332,88 @@ export default function surface(host) {
           checked: settings.colorFilterEnabled,
           onChange: (checked) => update({ colorFilterEnabled: checked }),
         }),
-        settings.colorFilterEnabled
-          ? h(
+        h(
+          "div",
+          { "data-bmr-s-subpanel": "", "data-dimmed": settings.colorFilterEnabled ? "false" : "true" },
+          h(
+            "div",
+            { "data-bmr-s-color-preview": "" },
+            h(
               "div",
-              { "data-bmr-s-subpanel": "" },
-              h(
-                "div",
-                { "data-bmr-s-color-preview": "" },
-                h(
-                  "div",
-                  { "data-bmr-s-color-swatch": "", title: "Pick color" },
-                  h("span", {
-                    "data-bmr-s-color-swatch-fill": "",
-                    style: { backgroundColor: rgbaStr },
+              { "data-bmr-s-color-swatch": "", title: "Pick color" },
+              h("span", {
+                "data-bmr-s-color-swatch-fill": "",
+                style: { backgroundColor: rgbaStr },
+              }),
+              h("input", {
+                type: "color",
+                "data-bmr-s-color-input": "",
+                value: hexStr,
+                "aria-label": "Pick default color filter color",
+                onChange: (e) => {
+                  const rgb = hexToRgb(e.target.value);
+                  if (rgb) update({ colorFilterR: rgb.r, colorFilterG: rgb.g, colorFilterB: rgb.b });
+                },
+              })
+            ),
+            h(
+              "div",
+              { "data-bmr-s-color-readout": "" },
+              h("span", null, rgbaStr),
+              h("span", { "data-bmr-s-color-hex": "" }, hexStr)
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                "data-bmr-s-reset-btn": "",
+                disabled: !colorChanged,
+                onClick: () =>
+                  update({
+                    colorFilterR: DEFAULT_READER_SETTINGS.colorFilterR,
+                    colorFilterG: DEFAULT_READER_SETTINGS.colorFilterG,
+                    colorFilterB: DEFAULT_READER_SETTINGS.colorFilterB,
+                    colorFilterA: DEFAULT_READER_SETTINGS.colorFilterA,
+                    colorFilterBlend: DEFAULT_READER_SETTINGS.colorFilterBlend,
                   }),
-                  h("input", {
-                    type: "color",
-                    "data-bmr-s-color-input": "",
-                    value: hexStr,
-                    "aria-label": "Pick default color filter color",
-                    onChange: (e) => {
-                      const rgb = hexToRgb(e.target.value);
-                      if (rgb) update({ colorFilterR: rgb.r, colorFilterG: rgb.g, colorFilterB: rgb.b });
-                    },
-                  })
-                ),
-                h(
-                  "div",
-                  { "data-bmr-s-color-readout": "" },
-                  h("span", null, rgbaStr),
-                  h("span", { "data-bmr-s-color-hex": "" }, hexStr)
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    "data-bmr-s-reset-btn": "",
-                    disabled: !colorChanged,
-                    onClick: () =>
-                      update({
-                        colorFilterR: DEFAULT_READER_SETTINGS.colorFilterR,
-                        colorFilterG: DEFAULT_READER_SETTINGS.colorFilterG,
-                        colorFilterB: DEFAULT_READER_SETTINGS.colorFilterB,
-                        colorFilterA: DEFAULT_READER_SETTINGS.colorFilterA,
-                        colorFilterBlend: DEFAULT_READER_SETTINGS.colorFilterBlend,
-                      }),
-                  },
-                  "Reset"
-                )
-              ),
+              },
+              "Reset"
+            )
+          ),
+          h(
+            "div",
+            { "data-bmr-s-rgba-grid": "" },
+            RGBA_CHANNELS.map((ch) =>
               h(
                 "div",
-                { "data-bmr-s-rgba-grid": "" },
-                RGBA_CHANNELS.map((ch) =>
-                  h(
-                    "div",
-                    { key: ch.key, "data-bmr-s-rgba-row": "" },
-                    h("span", { "data-bmr-s-ch-badge": "", style: { color: ch.color } }, ch.badge),
-                    h(PillStepper, {
-                      value: settings[ch.key],
-                      min: ch.min,
-                      max: ch.max,
-                      buttonStep: ch.buttonStep,
-                      unit: ch.unit,
-                      fillColor: ch.fill,
-                      ariaLabel: ch.label,
-                      onChange: (val) => update({ [ch.key]: val }),
-                    })
-                  )
-                )
-              ),
-              h(
-                "div",
-                { "data-bmr-s-slider-block": "" },
-                h("span", { "data-bmr-s-label": "" }, "Blend mode"),
-                h(SegmentedControl, {
-                  ariaLabel: "Default color filter blend mode",
-                  grid: "4x2",
-                  value: settings.colorFilterBlend,
-                  options: BLEND_MODE_OPTIONS,
-                  onChange: (value) => update({ colorFilterBlend: value }),
+                { key: ch.key, "data-bmr-s-rgba-row": "" },
+                h("span", { "data-bmr-s-ch-badge": "", style: { color: ch.color } }, ch.badge),
+                h(PillStepper, {
+                  value: settings[ch.key],
+                  min: ch.min,
+                  max: ch.max,
+                  buttonStep: ch.buttonStep,
+                  unit: ch.unit,
+                  fillColor: ch.fill,
+                  ariaLabel: ch.label,
+                  onChange: (val) => update({ [ch.key]: val }),
                 })
               )
             )
-          : null,
+          ),
+          h(
+            "div",
+            { "data-bmr-s-slider-block": "" },
+            h("span", { "data-bmr-s-label": "" }, "Blend mode"),
+            h(SegmentedControl, {
+              ariaLabel: "Default color filter blend mode",
+              grid: "4x2",
+              value: settings.colorFilterBlend,
+              options: BLEND_MODE_OPTIONS,
+              onChange: (value) => update({ colorFilterBlend: value }),
+            })
+          )
+        ),
         h(ToggleRow, {
           label: "Grayscale",
           description: "Converts reader pages to monochrome",
@@ -1945,7 +2425,271 @@ export default function surface(host) {
           description: "Useful for light-background pages at night",
           checked: settings.invert,
           onChange: (checked) => update({ invert: checked }),
-        })
+        }),
+        h(
+          "div",
+          { "data-bmr-s-stack": "" },
+          h(
+            "div",
+            { "data-bmr-s-profiles-head": "" },
+            h(
+              "div",
+              { "data-bmr-s-profiles-title-wrap": "" },
+              h("span", { "data-bmr-s-label": "" }, "Saved profiles"),
+              profiles.length > 0
+                ? h("span", { "data-bmr-s-profiles-count": "" }, `(${profiles.length})`)
+                : null
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                "data-bmr-s-action-btn": "",
+                style: { height: "28px", padding: "0 12px", fontSize: "11.5px" },
+                onClick: () => {
+                  if (saveFormOpen) {
+                    setSaveFormOpen(false);
+                    setProfileError("");
+                  } else {
+                    openSaveProfile();
+                  }
+                },
+              },
+              saveFormOpen ? "Cancel" : "+ Save current"
+            )
+          ),
+          saveFormOpen
+            ? h(
+                "div",
+                {
+                  "data-bmr-s-profiles-form": "",
+                  "data-invalid": profileError ? "true" : undefined,
+                },
+                h(
+                  "span",
+                  { "data-bmr-s-profile-swatch": "" },
+                  h("span", { style: { backgroundColor: rgbaStr } })
+                ),
+                h("input", {
+                  type: "text",
+                  maxLength: 64,
+                  placeholder: "Profile name...",
+                  value: saveName,
+                  "data-bmr-s-text-input": "",
+                  "aria-label": "New color filter profile name",
+                  onChange: (e) => {
+                    setSaveName(e.target.value);
+                    setProfileError("");
+                  },
+                  onKeyDown: (e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      saveCurrentProfile();
+                    } else if (e.key === "Escape") {
+                      setSaveFormOpen(false);
+                      setProfileError("");
+                    }
+                  },
+                }),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "data-bmr-s-action-btn": "",
+                    style: { height: "30px", padding: "0 12px" },
+                    onClick: saveCurrentProfile,
+                  },
+                  "Save"
+                )
+              )
+            : null,
+          profileError
+            ? h("div", { "data-bmr-s-profiles-error": "", role: "alert" }, profileError)
+            : null,
+          h(
+            "div",
+            { "data-bmr-s-profiles-box": "", role: "list", "aria-label": "Saved color filter profiles" },
+            profiles.length === 0
+              ? h("div", { "data-bmr-s-profiles-empty": "" }, "No saved profiles yet")
+              : profiles.map((p, i) => {
+                  const isActive =
+                    settings.colorFilterEnabled &&
+                    p.r === settings.colorFilterR &&
+                    p.g === settings.colorFilterG &&
+                    p.b === settings.colorFilterB &&
+                    p.a === settings.colorFilterA &&
+                    p.blend === settings.colorFilterBlend;
+                  const pRgba = `rgba(${p.r}, ${p.g}, ${p.b}, ${(p.a / 100).toFixed(2)})`;
+                  const blendLabel =
+                    (BLEND_MODE_OPTIONS.find((m) => m.value === p.blend) || {}).label || "Default";
+                  if (editingId === p.id) {
+                    return h(
+                      "div",
+                      { key: p.id, "data-bmr-s-profile-row": "", role: "listitem" },
+                      h("input", {
+                        type: "text",
+                        maxLength: 64,
+                        value: editName,
+                        "data-bmr-s-text-input": "",
+                        "aria-label": `Rename ${p.name}`,
+                        onChange: (e) => {
+                          setEditName(e.target.value);
+                          setProfileError("");
+                        },
+                        onKeyDown: (e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitProfileRename(p.id);
+                          } else if (e.key === "Escape") {
+                            setEditingId(null);
+                            setProfileError("");
+                          }
+                        },
+                      }),
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          "data-bmr-s-icon-btn": "",
+                          "data-confirm": "true",
+                          "aria-label": "Save name",
+                          onClick: () => commitProfileRename(p.id),
+                        },
+                        h(Icon, { paths: [{ d: "M4 12.5l5 5L20 6.5" }] })
+                      ),
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          "data-bmr-s-icon-btn": "",
+                          "aria-label": "Cancel rename",
+                          onClick: () => {
+                            setEditingId(null);
+                            setProfileError("");
+                          },
+                        },
+                        h(Icon, { paths: [{ d: "M6 6l12 12" }, { d: "M18 6L6 18" }] })
+                      )
+                    );
+                  }
+                  const confirmingDelete = pendingDeleteId === p.id;
+                  return h(
+                    "div",
+                    {
+                      key: p.id,
+                      "data-bmr-s-profile-row": "",
+                      "data-active": isActive ? "true" : undefined,
+                      role: "listitem",
+                    },
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        "data-bmr-s-profile-apply": "",
+                        title: `Apply ${p.name} as default`,
+                        onClick: () => {
+                          setPendingDeleteId(null);
+                          update({
+                            colorFilterEnabled: true,
+                            colorFilterR: p.r,
+                            colorFilterG: p.g,
+                            colorFilterB: p.b,
+                            colorFilterA: p.a,
+                            colorFilterBlend: p.blend,
+                          });
+                        },
+                      },
+                      h(
+                        "span",
+                        { "data-bmr-s-profile-swatch": "" },
+                        h("span", { style: { backgroundColor: pRgba } })
+                      ),
+                      h(
+                        "span",
+                        { "data-bmr-s-profile-copy": "" },
+                        h("span", { "data-bmr-s-profile-name": "" }, p.name),
+                        h("span", { "data-bmr-s-profile-meta": "" }, `${blendLabel} · ${p.a}%`)
+                      )
+                    ),
+                    h(
+                      "div",
+                      { "data-bmr-s-profile-actions": "" },
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          "data-bmr-s-icon-btn": "",
+                          disabled: i === 0,
+                          "aria-label": `Move ${p.name} up`,
+                          onClick: () => moveProfile(p.id, -1),
+                        },
+                        h(Icon, { paths: [{ d: "M6 15l6-6 6 6" }] })
+                      ),
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          "data-bmr-s-icon-btn": "",
+                          disabled: i === profiles.length - 1,
+                          "aria-label": `Move ${p.name} down`,
+                          onClick: () => moveProfile(p.id, 1),
+                        },
+                        h(Icon, { paths: [{ d: "M6 9l6 6 6-6" }] })
+                      ),
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          "data-bmr-s-icon-btn": "",
+                          "aria-label": `Rename ${p.name}`,
+                          onClick: () => {
+                            setSaveFormOpen(false);
+                            setPendingDeleteId(null);
+                            setProfileError("");
+                            setEditingId(p.id);
+                            setEditName(p.name);
+                          },
+                        },
+                        h(Icon, { paths: [{ d: "M16 4l4 4L8 20l-4 1 1-4L16 4z" }] })
+                      ),
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          "data-bmr-s-icon-btn": "",
+                          "data-danger": confirmingDelete ? "true" : undefined,
+                          "aria-label": confirmingDelete ? `Confirm delete ${p.name}` : `Delete ${p.name}`,
+                          title: confirmingDelete ? "Click again to delete" : "Delete",
+                          onClick: () => {
+                            if (confirmingDelete) {
+                              if (deleteTimerRef.current) window.clearTimeout(deleteTimerRef.current);
+                              setPendingDeleteId(null);
+                              persistProfiles(
+                                profiles.filter((item) => item.id !== p.id),
+                                "Profile deleted"
+                              );
+                            } else {
+                              setPendingDeleteId(p.id);
+                              if (deleteTimerRef.current) window.clearTimeout(deleteTimerRef.current);
+                              deleteTimerRef.current = window.setTimeout(() => setPendingDeleteId(null), 3000);
+                            }
+                          },
+                        },
+                        h(Icon, {
+                          paths: confirmingDelete
+                            ? [{ d: "M4 12.5l5 5L20 6.5" }]
+                            : [
+                                { d: "M4 7h16" },
+                                { d: "M9 7V4h6v3" },
+                                { d: "M6 7l1 13h10l1-13" },
+                              ],
+                        })
+                      )
+                    )
+                  );
+                })
+          )
+        )
       ),
 
       // Footer

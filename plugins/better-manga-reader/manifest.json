@@ -3,7 +3,7 @@
   "name": "Better Manga Reader",
   "description": "Improves the manga reader UI with tabbed settings, a numeric 1% zoom stepper, chapter navigation, and extra reading controls.",
   "publisher": "Kaye",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "icon": "assets/icon.svg",
   "sdk": "^1.0.0",
@@ -47,5 +47,5 @@
     }
   ],
   "kinds": [],
-  "releaseNotes": "Initial public release."
+  "releaseNotes": "Fix right-click menu dismissal while zoomed in, prevent stale/clipped crop borders on page swaps and constrained containers, keep app reader defaults intact by making Auto-Webtoon opt-in (off by default), fix spread-mode detection in the General tab, and expose all plugin-added settings in Settings (including sub-controls, default tab, chapter sort order, and saved color filter profiles)."
 }

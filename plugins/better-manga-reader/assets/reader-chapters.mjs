@@ -5,6 +5,7 @@
  */
 
 const BRIDGE_SORT_KEY = "chapters-sort:v1";
+const CHAPTERS_SORT_EVENT = "bmr:chapters-sort-changed";
 const CACHE_TTL_MS = 60 * 1000;
 const CHILDREN_PAGE_LIMIT = 200;
 const PANEL_WIDTH = 368;
@@ -826,8 +827,16 @@ export default function surface({ React, ui, bridge }) {
         stateRef.current.sortOrder = order;
         renderPanelRef.current();
       });
+      const onSortChanged = (event) => {
+        const order = event?.detail === "asc" ? "asc" : "desc";
+        stateRef.current.sortOrder = order;
+        didScrollActiveRef.current = false;
+        renderPanelRef.current();
+      };
+      window.addEventListener(CHAPTERS_SORT_EVENT, onSortChanged);
       return () => {
         alive = false;
+        window.removeEventListener(CHAPTERS_SORT_EVENT, onSortChanged);
       };
     }, [bridge?.storage]);
 

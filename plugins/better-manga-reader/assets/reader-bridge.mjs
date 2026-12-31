@@ -128,32 +128,57 @@ export default function surface(host) {
       }
 
       let cancelled = false;
+      let retryTimer = 0;
+      let attempts = 0;
+      const MAX_ATTEMPTS = 3;
+      const RETRY_DELAY_MS = 1500;
       existing.pages = null;
       existing.pagesSessionKey = sessionKey;
       window.dispatchEvent(new CustomEvent(PAGES_EVENT, { detail: null }));
 
-      Promise.resolve(
-        hostBridge.session({
-          sessionId,
-          op: "read",
-          resource: "pages",
-        })
-      )
-        .then((raw) => {
-          if (cancelled) return;
-          const bridge = getOrCreateBridge();
-          if (bridge.ownerToken !== tokenRef.current || bridge.pagesSessionKey !== sessionKey) return;
-          const normalized = normalizePageList(raw);
-          bridge.pages = normalized;
-          bridge.updatedAt = Date.now();
-          window.dispatchEvent(new CustomEvent(PAGES_EVENT, { detail: normalized }));
-        })
-        .catch(() => {
-          // Silently ignore unsupported/denied/transient session reads.
-        });
+      const fetchPages = () => {
+        if (cancelled) return;
+        attempts += 1;
+        Promise.resolve(
+          hostBridge.session({
+            sessionId,
+            op: "read",
+            resource: "pages",
+          })
+        )
+          .then((raw) => {
+            if (cancelled) return;
+            const bridge = getOrCreateBridge();
+            if (bridge.ownerToken !== tokenRef.current || bridge.pagesSessionKey !== sessionKey) return;
+            const normalized = normalizePageList(raw);
+            bridge.pages = normalized;
+            bridge.updatedAt = Date.now();
+            window.dispatchEvent(new CustomEvent(PAGES_EVENT, { detail: normalized }));
+          })
+          .catch(() => {
+            if (cancelled) return;
+            const bridge = getOrCreateBridge();
+            if (bridge.ownerToken !== tokenRef.current || bridge.pagesSessionKey !== sessionKey) return;
+            // Clear key so future context updates can retry, and schedule bounded retries.
+            if (attempts < MAX_ATTEMPTS) {
+              retryTimer = window.setTimeout(() => {
+                retryTimer = 0;
+                fetchPages();
+              }, RETRY_DELAY_MS);
+            } else {
+              bridge.pagesSessionKey = "";
+            }
+          });
+      };
+
+      fetchPages();
 
       return () => {
         cancelled = true;
+        if (retryTimer) {
+          window.clearTimeout(retryTimer);
+          retryTimer = 0;
+        }
       };
     }, [context?.sessionId, context?.itemId, context?.childId]);
 

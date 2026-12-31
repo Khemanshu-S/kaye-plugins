@@ -9,10 +9,13 @@ A Caye plugin that enhances the built-in manga reader with better controls, cust
 - **Tabbed reader settings**: Organizes reader options into Reading, General, and Filters tabs, with a global defaults page under plugin settings.
 - **Zoom controls**: Stepper, direct input, drag scrubbing, scroll wheel, and keyboard zoom support.
 - **Chapter picker**: Browse, search, and jump between chapters right from the reader bar, with read progress and a sort order toggle.
-- **Reading & layout options**: Background colors, page transitions, customizable tap zones, border cropping, double-page inversion, page number toggle, wake lock, and auto-scroll.
+- **Border cropping**: Automatically trims white or black page margins in single-page and spread views (disabled in continuous/webtoon mode).
+- **Split wide pages**: Splits wide/double-page images into two halves when reading one page at a time.
+- **Pan before turning page**: Steps through zoomed or overflowing pages column-first before turning the page, with an option to invert pan direction.
+- **Zoom start position**: Sets the starting horizontal position (Auto, Left, Right, or Center) when opening a horizontally overflowing page.
+- **Reading & layout options**: Background colors, page transitions, customizable tap zones, double-page inversion, page shadow toggle, page number toggle, wake lock, and auto-scroll.
 - **Page actions**: Copy, save, and set the current page as the title cover.
 - **Filters & profiles**: Brightness, color tint, grayscale, and invert controls with reusable saved profiles.
-- **Auto-Webtoon detection**: Automatically switches tall vertical strip chapters to continuous scroll.
 
 ## Screenshots
 
@@ -38,13 +41,13 @@ A Caye plugin that enhances the built-in manga reader with better controls, cust
 
 ### Manual
 
-1. Download `better-manga-reader-1.0.1.caye.zip` (or pack it yourself).
+1. Download `better-manga-reader-1.0.2.caye.zip` (or pack it yourself).
 2. In Caye, open **Plugins → Add plugin** and select the `.caye.zip` archive.
 3. Approve the plugin permissions when prompted.
 
 ## Settings
 
-Open **Plugins → Better Manga Reader → Settings** to change your default reader settings. Any changes made inside the reader apply to that title only.
+Open **Plugins → Better Manga Reader → Settings** to change your default reader settings. Changes made inside the reader apply to that title only; use the "Use defaults for this title" button in the General tab to reset a title back to your defaults.
 
 ## Permissions
 
@@ -54,9 +57,10 @@ Open **Plugins → Better Manga Reader → Settings** to change your default rea
 
 ## Known Limitations
 
-- **Set as cover** requires admin permissions. All other features work for regular users.
-- Settings and saved filter profiles are stored per browser and don't sync across devices.
-- Border cropping and **Keep screen on** depend on image server and browser support.
+- Set as cover requires admin permissions. All other features work for regular users.
+- Caye's "Only for this title" toggle in the reader popover is hidden while this plugin is enabled.
+- Border cropping is disabled in continuous/webtoon mode and requires CORS-accessible images.
+- Keep screen on depends on browser support.
 
 ## License
 

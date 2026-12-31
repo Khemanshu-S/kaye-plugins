@@ -19,8 +19,11 @@ const DEFAULT_READER_SETTINGS = {
   tapZoneInvert: false,
   tapZoneSmaller: false,
   invertDoublePages: false,
+  dualPageSplit: false,
   cropBorders: false,
-  autoWebtoon: false,
+  navigateToPan: true,
+  navigatePanInvert: false,
+  zoomStart: "auto",
   showPageNumber: true,
   keepScreenOn: false,
   autoScrollEnabled: false,
@@ -42,6 +45,7 @@ const VALID_DEFAULT_TABS = new Set(["last", "reading", "general", "filters"]);
 const VALID_BACKGROUNDS = new Set(["auto", "black", "gray", "white"]);
 const VALID_TRANSITION_STYLES = new Set(["slide", "stack", "crossfade", "zoom"]);
 const VALID_TAP_ZONES = new Set(["default", "left-right", "l-shaped", "kindle-ish"]);
+const VALID_ZOOM_STARTS = new Set(["auto", "left", "right", "center"]);
 const BLEND_MODE_OPTIONS = [
   { value: "normal", label: "Default" },
   { value: "multiply", label: "Multiply" },
@@ -1258,10 +1262,23 @@ function sanitizeDefaults(raw) {
       typeof s.invertDoublePages === "boolean"
         ? s.invertDoublePages
         : DEFAULT_READER_SETTINGS.invertDoublePages,
+    dualPageSplit:
+      typeof s.dualPageSplit === "boolean"
+        ? s.dualPageSplit
+        : DEFAULT_READER_SETTINGS.dualPageSplit,
     cropBorders:
       typeof s.cropBorders === "boolean" ? s.cropBorders : DEFAULT_READER_SETTINGS.cropBorders,
-    autoWebtoon:
-      typeof s.autoWebtoon === "boolean" ? s.autoWebtoon : DEFAULT_READER_SETTINGS.autoWebtoon,
+    navigateToPan:
+      typeof s.navigateToPan === "boolean"
+        ? s.navigateToPan
+        : DEFAULT_READER_SETTINGS.navigateToPan,
+    navigatePanInvert:
+      typeof s.navigatePanInvert === "boolean"
+        ? s.navigatePanInvert
+        : DEFAULT_READER_SETTINGS.navigatePanInvert,
+    zoomStart: VALID_ZOOM_STARTS.has(s.zoomStart)
+      ? s.zoomStart
+      : DEFAULT_READER_SETTINGS.zoomStart,
     showPageNumber:
       typeof s.showPageNumber === "boolean"
         ? s.showPageNumber
@@ -2248,7 +2265,7 @@ export default function surface(host) {
         Card,
         {
           title: "Pages & Chapters",
-          description: "Plugin-added page controls and chapter list defaults. App layout defaults are respected unless Auto-detect webtoons is enabled.",
+          description: "Plugin-added page controls and chapter list defaults.",
           iconPaths: [
             { d: "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" },
             { d: "M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" },
@@ -2269,22 +2286,56 @@ export default function surface(host) {
           }),
         }),
         h(ToggleRow, {
+          label: "Split wide pages",
+          description: "Splits landscape double-page scans into two halves in reading order (single-page mode)",
+          checked: settings.dualPageSplit,
+          onChange: (checked) => update({ dualPageSplit: checked }),
+        }),
+        h(ToggleRow, {
           label: "Invert double pages",
-          description: "Swaps left and right page order in spread mode",
+          description: "Swaps left and right page order in spread mode and split wide pages",
           checked: settings.invertDoublePages,
           onChange: (checked) => update({ invertDoublePages: checked }),
         }),
         h(ToggleRow, {
-          label: "Crop borders",
-          description: "Trims pure white margins on all 4 sides and closes the spread seam",
-          checked: settings.cropBorders,
-          onChange: (checked) => update({ cropBorders: checked }),
+          label: "Pan before turning page",
+          description: "Steps vertically down each column before moving to the next column and turning the page",
+          checked: settings.navigateToPan,
+          onChange: (checked) => update({ navigateToPan: checked }),
+        }),
+        settings.navigateToPan
+          ? h(
+              "div",
+              { "data-bmr-s-subpanel": "" },
+              h(SubToggleRow, {
+                label: "Invert pan direction",
+                description: "Starts on the opposite horizontal side of the page",
+                checked: settings.navigatePanInvert,
+                onChange: (checked) => update({ navigatePanInvert: checked }),
+              })
+            )
+          : null,
+        h(Row, {
+          label: "Zoom start position",
+          description: "Initial horizontal position when opening an overflowing page",
+          control: h(SegmentedControl, {
+            ariaLabel: "Default zoom start position",
+            cols: 4,
+            value: settings.zoomStart,
+            options: [
+              { value: "auto", label: "Auto" },
+              { value: "left", label: "Left" },
+              { value: "right", label: "Right" },
+              { value: "center", label: "Center" },
+            ],
+            onChange: (value) => update({ zoomStart: value }),
+          }),
         }),
         h(ToggleRow, {
-          label: "Auto-detect webtoons",
-          description: "Automatically switches tall vertical-strip titles to Continuous mode, Original fit, and no page gap (off by default)",
-          checked: settings.autoWebtoon,
-          onChange: (checked) => update({ autoWebtoon: checked }),
+          label: "Crop borders",
+          description: "Automatically trims white or black page margins (disabled in Continuous / Webtoon mode)",
+          checked: settings.cropBorders,
+          onChange: (checked) => update({ cropBorders: checked }),
         })
       ),
 

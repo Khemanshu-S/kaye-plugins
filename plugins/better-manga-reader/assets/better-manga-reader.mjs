@@ -47,8 +47,11 @@ const DEFAULT_SETTINGS = {
   tapZoneInvert: false,
   tapZoneSmaller: false,
   invertDoublePages: false,
+  dualPageSplit: false,
   cropBorders: false,
-  autoWebtoon: false,
+  navigateToPan: true,
+  navigatePanInvert: false,
+  zoomStart: "auto", // "auto" | "left" | "right" | "center"
   customBrightnessEnabled: false,
   customBrightness: 100, // 10..200 (%)
   colorFilterEnabled: false,
@@ -74,8 +77,11 @@ const READER_SETTING_KEYS = [
   "tapZoneInvert",
   "tapZoneSmaller",
   "invertDoublePages",
+  "dualPageSplit",
   "cropBorders",
-  "autoWebtoon",
+  "navigateToPan",
+  "navigatePanInvert",
+  "zoomStart",
   "customBrightnessEnabled",
   "customBrightness",
   "colorFilterEnabled",
@@ -93,6 +99,7 @@ const VALID_DEFAULT_TABS = new Set(["last", "reading", "general", "filters"]);
 const VALID_BACKGROUNDS = new Set(["auto", "black", "gray", "white"]);
 const VALID_TRANSITION_STYLES = new Set(["slide", "stack", "crossfade", "zoom"]);
 const VALID_TAP_ZONES = new Set(["default", "left-right", "l-shaped", "kindle-ish"]);
+const VALID_ZOOM_STARTS = new Set(["auto", "left", "right", "center"]);
 
 export const styles = `
 /* ── Hidden native elements (never removed from React's tree) ─────────── */
@@ -128,12 +135,6 @@ export const styles = `
   transform: translate3d(var(--bmr-pan-x, 0px), var(--bmr-pan-y, 0px), 0) scale(var(--bmr-zoom-factor, 1)) !important;
   transform-origin: var(--bmr-zoom-origin, center center) !important;
   will-change: transform;
-}
-
-[data-slot="reader-shell"][data-bmr-custom-zoom="scaled"][data-bmr-can-pan] [data-slot="paged-view"],
-[data-region="reader"][data-bmr-custom-zoom="scaled"][data-bmr-can-pan] [data-slot="paged-view"] {
-  cursor: grab;
-  touch-action: none;
 }
 
 [data-slot="reader-shell"][data-bmr-custom-zoom="scaled"][data-bmr-panning] [data-slot="paged-view"],
@@ -343,7 +344,8 @@ html[data-bmr-reader-bg="white"] [data-region="titlebar"],
 }
 
 /* Hide newly swapped images briefly until crop analysis completes. */
-img[data-bmr-crop-pending] {
+img[data-bmr-crop-pending],
+img[data-bmr-split-pending] {
   opacity: 0 !important;
   transition: none !important;
 }
@@ -604,34 +606,27 @@ html[data-bmr-invert-double] [data-bmr-spread-pair] [data-page-shadow="left"] {
   color: #f5b942;
 }
 
-/* Direct crop styles for single & continuous modes. */
-[data-bmr-crop-host] {
-  background: transparent !important;
-  background-color: transparent !important;
-  box-shadow: none !important;
+/* Unified wrapper-crop camera stage for single & spread modes (bypasses host flex/scroll CSS). */
+[data-slot="paged-view"][data-bmr-spread-crop-active],
+[data-slot="paged-view"][data-bmr-split-active],
+[data-slot="paged-view"][data-bmr-stage-active],
+[data-slot="paged-view"][data-bmr-hold-active] {
+  isolation: isolate;
 }
 
-[data-slot="paged-view"] img[data-bmr-cropped]:not([data-bmr-root] img),
-[data-slot="continuous-view"] img[data-bmr-cropped]:not([data-bmr-root] img) {
-  clip-path: var(--bmr-crop-clip, none) !important;
-  translate: var(--bmr-crop-translate, none) !important;
-  scale: var(--bmr-crop-scale, none) !important;
-  transform-origin: center center !important;
-  transition: none !important;
-  background: transparent !important;
-  background-color: transparent !important;
+[data-slot="paged-view"][data-bmr-spread-crop-active] {
+  overflow: hidden !important;
 }
 
-/* Dedicated clipped slots for spread-mode cropping. */
 [data-slot="paged-view"][data-bmr-spread-crop-active] img:not([data-bmr-root] img) {
   opacity: 0 !important;
+  pointer-events: none !important;
   transition: none !important;
 }
 
 [data-slot="paged-view"][data-bmr-spread-crop-active] [data-slot="reader-page"],
 [data-slot="paged-view"][data-bmr-spread-crop-active] [data-slot="page-image"],
-[data-slot="paged-view"][data-bmr-spread-crop-active] [data-page-id],
-[data-slot="paged-view"][data-bmr-spread-crop-active] [data-bmr-crop-host] {
+[data-slot="paged-view"][data-bmr-spread-crop-active] [data-page-id] {
   background: transparent !important;
   background-color: transparent !important;
   box-shadow: none !important;
@@ -639,6 +634,28 @@ html[data-bmr-invert-double] [data-bmr-spread-pair] [data-page-shadow="left"] {
 
 [data-slot="paged-view"][data-bmr-spread-crop-active] [data-page-shadow] {
   opacity: 0 !important;
+}
+
+[data-bmr-crop-camera] {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  transform-origin: 0 0 !important;
+  pointer-events: none !important;
+  will-change: transform;
+}
+
+[data-slot="paged-view"][data-bmr-camera-panning] {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 
 [data-bmr-crop-shadow] {
@@ -681,7 +698,8 @@ html[data-bmr-invert-double] [data-bmr-spread-pair] [data-page-shadow="left"] {
 }
 
 [data-bmr-crop-slot] {
-  position: absolute !important;
+  position: relative !important;
+  flex: 0 0 auto !important;
   margin: 0 !important;
   padding: 0 !important;
   border: 0 !important;
@@ -716,6 +734,98 @@ html[data-bmr-invert-double] [data-bmr-spread-pair] [data-page-shadow="left"] {
 /* Subpixel seam closer for uncropped spreads. */
 [data-bmr-seam-side] {
   transform: translate3d(var(--bmr-seam-tx, 0px), 0, 0) !important;
+}
+
+/* ── Split wide / double pages (Mihon dualPageSplit parity) ──────────── */
+[data-slot="paged-view"][data-bmr-split-active] img:not([data-bmr-root] img) {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+[data-slot="paged-view"][data-bmr-split-active] [data-slot="reader-page"],
+[data-slot="paged-view"][data-bmr-split-active] [data-slot="page-image"],
+[data-slot="paged-view"][data-bmr-split-active] [data-page-id] {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-slot="paged-view"][data-bmr-split-active] [data-page-shadow] {
+  opacity: 0 !important;
+}
+
+[data-slot="paged-view"][data-bmr-stage-active] [data-bmr-split-stage],
+[data-slot="paged-view"][data-bmr-hold-active] [data-bmr-split-stage] {
+  opacity: 0 !important;
+}
+
+[data-bmr-split-stage] {
+  position: absolute !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  z-index: 2 !important;
+  background: transparent !important;
+  contain: layout style paint;
+}
+
+[data-bmr-split-slot] {
+  position: absolute !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  background: transparent !important;
+}
+
+[data-bmr-split-slot] img {
+  position: absolute !important;
+  display: block !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
+  object-fit: fill !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  transform: none !important;
+  clip-path: none !important;
+  transition: none !important;
+  animation: none !important;
+  opacity: 1 !important;
+}
+
+[data-bmr-split-pill] {
+  position: fixed !important;
+  right: 18px !important;
+  bottom: 18px !important;
+  z-index: 12 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 4px 10px !important;
+  border-radius: 9999px !important;
+  background: rgba(14, 14, 16, 0.72) !important;
+  color: #f4f4f5 !important;
+  font-family: var(--bmr-font-family, inherit) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  pointer-events: none !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
 
 [data-bmr-seam-side="left"][data-bmr-seam-strip-border] {
@@ -1025,6 +1135,7 @@ html[data-bmr-filter-active] [data-slot="paged-view"] img:not([data-bmr-root] im
 html[data-bmr-filter-active] [data-slot="continuous-view"] img:not([data-bmr-root] img),
 html[data-bmr-filter-active] [data-slot="text-view"],
 html[data-bmr-filter-active] [data-bmr-crop-stage] img,
+html[data-bmr-filter-active] [data-bmr-split-stage] img,
 html[data-bmr-filter-active] [data-bmr-anim-layer] img,
 html[data-bmr-filter-active] [data-bmr-hold-stage] img {
   filter: var(--bmr-page-filter, none) !important;
@@ -1703,8 +1814,8 @@ function parseFinite(raw) {
 
 function getReaderRoots() {
   const shells = document.querySelectorAll(READER_SHELL_SELECTOR);
-  if (shells.length > 0) return shells;
-  return document.querySelectorAll('[data-region="reader"]');
+  if (shells.length > 0) return Array.from(shells);
+  return Array.from(document.querySelectorAll('[data-region="reader"]'));
 }
 
 function isInReader(page) {
@@ -1746,8 +1857,16 @@ function sanitizeSettings(raw) {
       typeof s.invertDoublePages === "boolean"
         ? s.invertDoublePages
         : DEFAULT_SETTINGS.invertDoublePages,
+    dualPageSplit:
+      typeof s.dualPageSplit === "boolean" ? s.dualPageSplit : DEFAULT_SETTINGS.dualPageSplit,
     cropBorders: typeof s.cropBorders === "boolean" ? s.cropBorders : DEFAULT_SETTINGS.cropBorders,
-    autoWebtoon: typeof s.autoWebtoon === "boolean" ? s.autoWebtoon : DEFAULT_SETTINGS.autoWebtoon,
+    navigateToPan:
+      typeof s.navigateToPan === "boolean" ? s.navigateToPan : DEFAULT_SETTINGS.navigateToPan,
+    navigatePanInvert:
+      typeof s.navigatePanInvert === "boolean"
+        ? s.navigatePanInvert
+        : DEFAULT_SETTINGS.navigatePanInvert,
+    zoomStart: VALID_ZOOM_STARTS.has(s.zoomStart) ? s.zoomStart : DEFAULT_SETTINGS.zoomStart,
     customBrightnessEnabled:
       typeof s.customBrightnessEnabled === "boolean"
         ? s.customBrightnessEnabled
@@ -1826,6 +1945,16 @@ function createSettingsStore() {
     }
   }
 
+  function settingsEqual(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    if (a.activeTab !== b.activeTab || a.defaultTab !== b.defaultTab) return false;
+    for (const key of READER_SETTING_KEYS) {
+      if (a[key] !== b[key]) return false;
+    }
+    return true;
+  }
+
   async function hydrateDefaults() {
     const storage = getReaderBridge()?.storage;
     if (!storage || typeof storage.get !== "function") return;
@@ -1838,6 +1967,7 @@ function createSettingsStore() {
         storage.get(BRIDGE_ACTIVE_TAB_KEY).catch(() => null),
       ]);
       if (getReaderBridge()?.storage !== storage) return;
+      const prev = state;
       const parsedDefaults = readCayeValue(rawDefaults);
       if (parsedDefaults) {
         globalDefaults = sanitizeSettings({ ...DEFAULT_SETTINGS, ...parsedDefaults });
@@ -1849,9 +1979,9 @@ function createSettingsStore() {
         activeTab = globalDefaults.defaultTab;
       }
       recompute();
-      notify();
+      if (!settingsEqual(prev, state)) notify();
     } catch {
-      // Non-fatal.
+      defaultsHydrated = false;
     }
   }
 
@@ -1869,12 +1999,13 @@ function createSettingsStore() {
       if (parsed && Object.keys(parsed).length > 0) {
         titleMap[titleId] = { ...(titleMap[titleId] || {}), ...parsed };
         if (titleId === currentTitleId) {
+          const prev = state;
           recompute();
-          notify();
+          if (!settingsEqual(prev, state)) notify();
         }
       }
     } catch {
-      // Non-fatal.
+      hydratedTitles.delete(titleId);
     }
   }
 
@@ -1916,9 +2047,10 @@ function createSettingsStore() {
         hydrateTitle(id);
         return;
       }
+      const prev = state;
       currentTitleId = id;
       recompute();
-      notify();
+      if (!settingsEqual(prev, state)) notify();
       hydrateDefaults();
       hydrateTitle(id);
     },
@@ -2112,18 +2244,17 @@ function createFitModeTracker() {
     notify(norm);
   };
 
-  window.addEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
   document.addEventListener("click", onFitButtonClick, true);
 
   return {
     detect,
+    onBridgeContext,
     getCached: () => cachedFitMode,
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
     destroy() {
-      window.removeEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
       document.removeEventListener("click", onFitButtonClick, true);
     },
   };
@@ -2150,6 +2281,180 @@ function createZoomStore(fitTracker = null) {
   let suppressClickUntil = 0;
   let panRaf = 0;
   let panListener = null;
+  let navPanRaf = 0;
+  let bypassEvents = false;
+
+  function cancelNavPan() {
+    if (navPanRaf) {
+      window.cancelAnimationFrame(navPanRaf);
+      navPanRaf = 0;
+    }
+  }
+
+  function isScaledZoomActive() {
+    if (targetPct === null || basePct <= 0) return false;
+    const factor = targetPct / basePct;
+    if (!Number.isFinite(factor) || factor <= 1.001) return false;
+    return Boolean(getReaderRoots().some((r) => r.getAttribute("data-bmr-custom-zoom") === "scaled"));
+  }
+
+  function getPanMetrics() {
+    if (targetPct === null || basePct <= 0) return null;
+    const factor = targetPct / basePct;
+    if (!Number.isFinite(factor) || factor <= 1.001) return null;
+    const shellEl = getReaderRoots().find((r) => r.getAttribute("data-bmr-custom-zoom") === "scaled");
+    if (!shellEl) return null;
+    const pv = shellEl.querySelector(PAGED_VIEW_SELECTOR);
+    if (!pv) return null;
+    const bounds = getZoomedImageBounds(pv);
+    if (!bounds) return null;
+    const vr = pv.getBoundingClientRect();
+    const clipLeft = Math.max(0, vr.left);
+    const clipRight = Math.min(window.innerWidth, vr.right);
+    const clipTop = Math.max(0, vr.top);
+    const clipBottom = Math.min(window.innerHeight, vr.bottom);
+    const clipW = Math.max(1, clipRight - clipLeft);
+    const clipH = Math.max(1, clipBottom - clipTop);
+    const prevPanX = parseFloat(shellEl.style.getPropertyValue("--bmr-pan-x")) || 0;
+    const prevPanY = parseFloat(shellEl.style.getPropertyValue("--bmr-pan-y")) || 0;
+    const zLeft = bounds.left - prevPanX;
+    const zRight = bounds.right - prevPanX;
+    const zTop = bounds.top - prevPanY;
+    const zBottom = bounds.bottom - prevPanY;
+    return {
+      shellEl,
+      pv,
+      factor,
+      clipW,
+      clipH,
+      canX: zRight - zLeft > clipW + 1,
+      canY: zBottom - zTop > clipH + 1,
+      minPanX: clipRight - zRight,
+      maxPanX: clipLeft - zLeft,
+      minPanY: clipBottom - zBottom,
+      maxPanY: clipTop - zTop,
+    };
+  }
+
+  function canPanHorizontal(dir) {
+    const m = getPanMetrics();
+    if (!m || !m.canX) return false;
+    // Positive panX shifts the image right (revealing the left edge); negative reveals the right edge.
+    return dir === "left" ? panX < m.maxPanX - 1 : panX > m.minPanX + 1;
+  }
+
+  function canPanVertical(dir) {
+    const m = getPanMetrics();
+    if (!m || !m.canY) return false;
+    // Positive panY shifts the image down (revealing the top edge); negative reveals the bottom edge.
+    return dir === "up" ? panY < m.maxPanY - 1 : panY > m.minPanY + 1;
+  }
+
+  function animatePan(m, targetPanX, targetPanY) {
+    cancelNavPan();
+    const startPanX = panX;
+    const startPanY = panY;
+    const dx = targetPanX - startPanX;
+    const dy = targetPanY - startPanY;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return false;
+    const startAt = performance.now();
+    const DURATION_MS = 250; // Matches Mihon ReaderPageImageView.pan (250ms EASE_OUT_QUAD).
+    const step = (now) => {
+      const t = clamp((now - startAt) / DURATION_MS, 0, 1);
+      const eased = 1 - (1 - t) * (1 - t);
+      panX = startPanX + dx * eased;
+      panY = startPanY + dy * eased;
+      applyPanToShell(m.shellEl, m.pv, m.factor);
+      notifyPan();
+      if (t < 1) {
+        navPanRaf = window.requestAnimationFrame(step);
+      } else {
+        navPanRaf = 0;
+      }
+    };
+    navPanRaf = window.requestAnimationFrame(step);
+    return true;
+  }
+
+  function panHorizontal(dir) {
+    const m = getPanMetrics();
+    if (!m || !m.canX) return false;
+    const targetPanX = clamp(
+      dir === "left" ? panX + m.clipW : panX - m.clipW,
+      m.minPanX,
+      m.maxPanX
+    );
+    return animatePan(m, targetPanX, panY);
+  }
+
+  function panVertical(dir) {
+    const m = getPanMetrics();
+    if (!m || !m.canY) return false;
+    const stepY = Math.max(1, m.clipH * 0.85);
+    const targetPanY = clamp(
+      dir === "up" ? panY + stepY : panY - stepY,
+      m.minPanY,
+      m.maxPanY
+    );
+    return animatePan(m, panX, targetPanY);
+  }
+
+  // Z-pattern 2D reading-order pan using Neon's even-stop partitioning.
+  function panReadingOrder(dir, isForward, rtl) {
+    const m = getPanMetrics();
+    if (!m) return false;
+    const backend = {
+      getReadingState: (dirRtl) => {
+        const spanX = m.maxPanX - m.minPanX;
+        const spanY = m.maxPanY - m.minPanY;
+        const u =
+          !m.canX || spanX <= 0.5
+            ? 0
+            : clamp(dirRtl ? (panX - m.minPanX) / spanX : (m.maxPanX - panX) / spanX, 0, 1);
+        const v = !m.canY || spanY <= 0.5 ? 0 : clamp((m.maxPanY - panY) / spanY, 0, 1);
+        return {
+          u,
+          v,
+          overflowX: m.canX ? spanX : 0,
+          overflowY: m.canY ? spanY : 0,
+          vpW: m.clipW,
+          vpH: m.clipH,
+        };
+      },
+      setReadingState: (nextU, nextV, dirRtl) => {
+        const spanX = m.maxPanX - m.minPanX;
+        const spanY = m.maxPanY - m.minPanY;
+        const targetPanX = m.canX
+          ? clamp(
+              dirRtl ? m.minPanX + nextU * spanX : m.maxPanX - nextU * spanX,
+              m.minPanX,
+              m.maxPanX
+            )
+          : panX;
+        const targetPanY = m.canY
+          ? clamp(m.maxPanY - nextV * spanY, m.minPanY, m.maxPanY)
+          : panY;
+        animatePan(m, targetPanX, targetPanY);
+      },
+    };
+    return stepReadingOrder(backend, isForward, rtl);
+  }
+
+  function reclampPan() {
+    if (targetPct === null || basePct <= 0) return;
+    const factor = targetPct / basePct;
+    if (!Number.isFinite(factor) || factor <= 1.001) return;
+    const shellEl = getReaderRoots().find((r) => r.getAttribute("data-bmr-custom-zoom") === "scaled");
+    if (!shellEl) return;
+    const pv = shellEl.querySelector(PAGED_VIEW_SELECTOR);
+    if (!pv) return;
+    const prevX = panX;
+    const prevY = panY;
+    applyPanToShell(shellEl, pv, factor);
+    if (Math.abs(panX - prevX) > 0.5 || Math.abs(panY - prevY) > 0.5) {
+      // Only re-applied inside zoomStore; no crop recursion.
+    }
+  }
   const listeners = new Set();
   const targetEls = new Set();
 
@@ -2194,6 +2499,29 @@ function createZoomStore(fitTracker = null) {
   }
 
   function getZoomedImageBounds(pv) {
+    // Use visible clipped spread slots when spread cropping is active.
+    if (pv.hasAttribute("data-bmr-spread-crop-active")) {
+      const stage = pv.querySelector("[data-bmr-crop-stage]");
+      if (stage) {
+        const slots = stage.querySelectorAll("[data-bmr-crop-slot]");
+        let left = Infinity;
+        let right = -Infinity;
+        let top = Infinity;
+        let bottom = -Infinity;
+        for (const slot of slots) {
+          const r = slot.getBoundingClientRect();
+          if (r.width <= 1 || r.height <= 1) continue;
+          left = Math.min(left, r.left);
+          right = Math.max(right, r.right);
+          top = Math.min(top, r.top);
+          bottom = Math.max(bottom, r.bottom);
+        }
+        if (Number.isFinite(left) && right > left && bottom > top) {
+          return { left, right, top, bottom };
+        }
+      }
+    }
+
     const imgs = getVisiblePagedImages(pv);
     if (imgs.length === 0) return null;
     let left = Infinity;
@@ -2204,6 +2532,24 @@ function createZoomStore(fitTracker = null) {
       const r = img.getBoundingClientRect();
       if (r.width <= 1 || r.height <= 1) continue;
       const cs = window.getComputedStyle(img);
+      // Respect clip-path: inset(...) from Crop borders so panning never exposes black bars over cropped margins.
+      if (img.hasAttribute("data-bmr-cropped") && cs.clipPath && cs.clipPath !== "none") {
+        const match = cs.clipPath.match(/inset\(([^)]+)\)/i);
+        if (match) {
+          const parts = match[1].trim().split(/\s+/).filter((p) => p && p.toLowerCase() !== "round");
+          const tPx = parseInsetValue(parts[0] || "0", r.height);
+          const rPx = parseInsetValue(parts[1] ?? parts[0] ?? "0", r.width);
+          const bPx = parseInsetValue(parts[2] ?? parts[0] ?? "0", r.height);
+          const lPx = parseInsetValue(parts[3] ?? parts[1] ?? parts[0] ?? "0", r.width);
+          if (r.right - rPx > r.left + lPx && r.bottom - bPx > r.top + tPx) {
+            left = Math.min(left, r.left + lPx);
+            right = Math.max(right, r.right - rPx);
+            top = Math.min(top, r.top + tPx);
+            bottom = Math.max(bottom, r.bottom - bPx);
+            continue;
+          }
+        }
+      }
       const { ix, iy, iw, ih } = computeObjectContentBox(img, r.width, r.height, cs);
       left = Math.min(left, r.left + ix);
       right = Math.max(right, r.left + ix + iw);
@@ -2446,6 +2792,7 @@ function createZoomStore(fitTracker = null) {
   };
 
   const onPointerDown = (event) => {
+    if (bypassEvents) return;
     if (dragState) endDrag();
     // Never intercept the click that dismisses an open context menu, popover, or dialog.
     if (contextMenuPendingDismiss) {
@@ -2463,14 +2810,15 @@ function createZoomStore(fitTracker = null) {
     }
     const pv = target.closest(PAGED_VIEW_SELECTOR);
     if (!pv) return;
+    // Unified crop camera handles its own drag-to-pan directly.
+    if (pv.hasAttribute("data-bmr-spread-crop-active")) return;
     const shell = pv.closest(READER_ROOT_SELECTOR);
     if (!shell || shell.getAttribute("data-bmr-custom-zoom") !== "scaled") return;
-    // Block host drag-to-scroll from receiving pointerdown without the matching pointerup.
-    // Keep preventDefault() unset so normal clicks still synthesize `click`.
-    event.stopPropagation();
-    event.stopImmediatePropagation();
+    // Do NOT block pointerdown yet so normal clicks (menu toggle, popover dismiss, page turns)
+    // reach Caye 100% natively just like pinch-to-zoom. We only take over if the pointer drags >= 4px.
     dragState = {
       pointerId: event.pointerId,
+      target,
       startX: event.clientX,
       startY: event.clientY,
       startPanX: panX,
@@ -2483,13 +2831,13 @@ function createZoomStore(fitTracker = null) {
   };
 
   const onMouseDown = (event) => {
-    if (!dragState) return;
+    if (bypassEvents || !dragState || !dragState.moved) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
   };
 
   const onPointerMove = (event) => {
-    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    if (bypassEvents || !dragState || event.pointerId !== dragState.pointerId) return;
     // Prevent sticky drag when pointerup was swallowed by scrolling/chrome.
     if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
       if (endDrag()) suppressClickUntil = Date.now() + 250;
@@ -2501,6 +2849,22 @@ function createZoomStore(fitTracker = null) {
       if (Math.hypot(dx, dy) < 4) return;
       dragState.moved = true;
       dragState.shell.setAttribute("data-bmr-panning", "");
+      if (typeof PointerEvent === "function" && dragState.target) {
+        bypassEvents = true;
+        try {
+          dragState.target.dispatchEvent(
+            new PointerEvent("pointercancel", {
+              bubbles: true,
+              cancelable: false,
+              composed: true,
+              pointerId: event.pointerId,
+              isPrimary: true,
+            })
+          );
+        } finally {
+          bypassEvents = false;
+        }
+      }
       if (typeof dragState.pv.setPointerCapture === "function") {
         try {
           dragState.pv.setPointerCapture(event.pointerId);
@@ -2521,11 +2885,11 @@ function createZoomStore(fitTracker = null) {
   };
 
   const onPointerEnd = (event) => {
-    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    if (bypassEvents || !dragState || event.pointerId !== dragState.pointerId) return;
     const wasDrag = endDrag();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
     if (wasDrag) {
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       suppressClickUntil = Date.now() + 250;
       event.preventDefault();
     }
@@ -2544,6 +2908,7 @@ function createZoomStore(fitTracker = null) {
   };
 
   const onClickCapture = (event) => {
+    if (bypassEvents) return;
     if (Date.now() < suppressClickUntil) {
       suppressClickUntil = 0;
       event.preventDefault();
@@ -2679,9 +3044,25 @@ function createZoomStore(fitTracker = null) {
     setPanListener(fn) {
       panListener = typeof fn === "function" ? fn : null;
     },
+    canPanHorizontal,
+    panHorizontal,
+    canPanVertical,
+    panVertical,
+    panReadingOrder,
+    reclampPan,
+    isScaledZoomActive,
+    getZoomFactor: () => {
+      if (targetPct === null || basePct <= 0) return 1;
+      const f = targetPct / basePct;
+      return Number.isFinite(f) && f > 0.05 ? f : 1;
+    },
+    setBypassEvents(active) {
+      bypassEvents = Boolean(active);
+    },
 
     destroy() {
       unsubFit();
+      cancelNavPan();
       if (panRaf) {
         window.cancelAnimationFrame(panRaf);
         panRaf = 0;
@@ -3272,705 +3653,8 @@ function createFiltersController(settingsStore) {
   };
 }
 
-// ── Native Reader Control Helpers (behaviors + popover button fallback) ─────
-function findPopoverButtonByRegex(re) {
-  const popover = document.querySelector("[data-bmr-popover-body]");
-  const scope = popover || document.body;
-  for (const btn of scope.querySelectorAll('button, [role="radio"], [role="tab"]')) {
-    if (btn.closest("[data-bmr-root]")) continue;
-    if (re.test((btn.textContent || "").trim())) return btn;
-  }
-  return null;
-}
-
-function sendReaderBehaviorIfPresent(candidates, value) {
-  const bridge = getReaderBridge();
-  const cmd = bridge?.readerCmd;
-  const behaviors = bridge?.context?.behaviors;
-  if (typeof cmd !== "function") return null;
-  if (behaviors && typeof behaviors === "object") {
-    for (const name of candidates) {
-      if (name in behaviors) {
-        try {
-          return Promise.resolve(cmd({ command: "behavior", name, value }))
-            .then(() => true)
-            .catch(() => false);
-        } catch {
-          return Promise.resolve(false);
-        }
-      }
-    }
-  }
-  return null;
-}
-
-// ── Auto-Webtoon Detection (Metadata + Multi-Page Strip Geometry) ───────────
-const WEBTOON_KEYWORD_RE =
-  /\b(manhwa|manhua|webtoon|webtoons|long[\s_-]?strip|vertical[\s_-]?scroll|web[\s_-]?comic|korean[\s_-]?comic|chinese[\s_-]?comic)\b/i;
-const ORIGIN_KEY_RE =
-  /(country|origin|original.?lang|source.?lang|pub.?lang|publication.?lang)/i;
-const ORIGIN_WEBTOON_VALUE_RE =
-  /^(kr|kor|ko|ko[-_][a-z]{2}|south\s*korea|korea|korean|cn|chn|zh|zh[-_][a-z]{2,4}|china|chinese|tw|twn|taiwan|hk|hkg|hong\s*kong)$/i;
-const ORIGIN_JP_VALUE_RE = /^(jp|jpn|ja|ja[-_][a-z]{2}|japan|japanese)$/i;
-const MANGA_SKIP_META_KEYS = new Set([
-  "artwork",
-  "artworks",
-  "equivalents",
-  "mappings",
-  "characters",
-  "actors",
-  "staff",
-  "relations",
-  "children",
-  "installments",
-  "summary",
-  "description",
-  "synopsis",
-  "ids",
-  "orders",
-  "trailer",
-  "ageRatings",
-  "personal",
-  "personalState",
-]);
-const LAYOUT_BTN_TEXT_RE =
-  /^(single|paged|double|spread|continuous|long\s*strip|webtoon|vertical)$/i;
-
-function classifyMetadataObject(rootObj) {
-  let hasWebtoonKeyword = false;
-  let hasOriginManhwaManhua = false;
-  let hasOriginJp = false;
-
-  const seen = new WeakSet();
-  function walk(node, keyHint, depth) {
-    if (hasWebtoonKeyword || depth > 6 || node === null || node === undefined) return;
-    if (typeof node === "string") {
-      const trimmed = node.trim();
-      if (!trimmed || trimmed.length > 200) return;
-      if (WEBTOON_KEYWORD_RE.test(trimmed)) {
-        hasWebtoonKeyword = true;
-        return;
-      }
-      if (keyHint && ORIGIN_KEY_RE.test(keyHint)) {
-        if (ORIGIN_WEBTOON_VALUE_RE.test(trimmed)) {
-          hasOriginManhwaManhua = true;
-        } else if (ORIGIN_JP_VALUE_RE.test(trimmed)) {
-          hasOriginJp = true;
-        }
-      }
-      return;
-    }
-    if (typeof node !== "object") return;
-    if (seen.has(node)) return;
-    seen.add(node);
-
-    if (Array.isArray(node)) {
-      const limit = Math.min(node.length, 64);
-      for (let i = 0; i < limit; i += 1) {
-        walk(node[i], keyHint, depth + 1);
-        if (hasWebtoonKeyword) return;
-      }
-      return;
-    }
-
-    // Handle Caye typed Value wrappers: { kind: "text", text }, { kind: "list", list }
-    if (node.kind === "text" && typeof node.text === "string") {
-      walk(node.text, keyHint, depth + 1);
-      return;
-    }
-    if (node.kind === "list" && Array.isArray(node.list)) {
-      walk(node.list, keyHint, depth + 1);
-      return;
-    }
-
-    const entries = Object.entries(node);
-    const limit = Math.min(entries.length, 80);
-    for (let i = 0; i < limit; i += 1) {
-      const [k, v] = entries[i];
-      if (MANGA_SKIP_META_KEYS.has(k)) continue;
-      // Inspect `field` name inside metadata entry objects: { field: "caye:country", value: ... }
-      const nextKey =
-        k === "value" && typeof node.field === "string"
-          ? node.field
-          : k === "value" && typeof node.name === "string"
-            ? node.name
-            : k === "label" && keyHint
-              ? keyHint
-              : k;
-      walk(v, nextKey, depth + 1);
-      if (hasWebtoonKeyword) return;
-    }
-  }
-
-  walk(rootObj, "", 0);
-  if (hasWebtoonKeyword) return { match: true, reason: "keyword", originJp: false };
-  if (hasOriginManhwaManhua) return { match: true, reason: "origin", originJp: false };
-  return { match: false, reason: "none", originJp: hasOriginJp };
-}
-
-function createWebtoonController(settingsStore) {
-  const MAX_SWITCH_ATTEMPTS = 4;
-  const MAX_PROBE_PAGES = 6;
-  const MAX_PROBE_CONCURRENCY = 1;
-  const RETRY_DELAY_MS = 380;
-  const MAX_META_CACHE = 40;
-
-  const metaCache = new Map(); // seriesId -> { match, reason, originJp }
-  const metaInflight = new Set();
-  const probedDims = new Map(); // url -> { w, h }
-  const probeInflight = new Set();
-  const probeQueue = [];
-  const activeProbes = new Set();
-
-  let lastSeriesId = null;
-  let lastSessionKey = "";
-  let appliedForSeries = false;
-  let userOverrodeForSeries = false;
-  let detectedForSeries = false;
-  let switchAttempts = 0;
-  let switchInFlight = false;
-  let retryTimer = 0;
-  let isSyntheticClick = false;
-  let disposed = false;
-
-  function cacheMeta(seriesId, result) {
-    if (metaCache.has(seriesId)) metaCache.delete(seriesId);
-    metaCache.set(seriesId, result);
-    while (metaCache.size > MAX_META_CACHE) {
-      const oldest = metaCache.keys().next().value;
-      metaCache.delete(oldest);
-    }
-  }
-
-  function clearRetryTimer() {
-    if (retryTimer) {
-      window.clearTimeout(retryTimer);
-      retryTimer = 0;
-    }
-  }
-
-  function cancelProbes() {
-    probeQueue.length = 0;
-    for (const img of activeProbes) {
-      try {
-        img.onload = null;
-        img.onerror = null;
-        img.src = "";
-      } catch {
-        // Ignore cleanup errors.
-      }
-    }
-    activeProbes.clear();
-    probeInflight.clear();
-  }
-
-  function getActiveSeriesIdIfReal() {
-    const ctx = getReaderBridge()?.context;
-    if (ctx?.itemId) return String(ctx.itemId);
-    return "";
-  }
-
-  function getSessionKey() {
-    const ctx = getReaderBridge()?.context;
-    return `${ctx?.sessionId || ""}|${ctx?.itemId || ""}|${ctx?.childId || ""}`;
-  }
-
-  async function fetchJsonSafe(url) {
-    try {
-      const res = await fetch(url, {
-        credentials: "include",
-        headers: { Accept: "application/json" },
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch {
-      return null;
-    }
-  }
-
-  async function fetchSeriesMetadata(itemId) {
-    if (!itemId || metaCache.has(itemId) || metaInflight.has(itemId)) return;
-    metaInflight.add(itemId);
-    try {
-      const itemData = await fetchJsonSafe(`/api/items/${encodeURIComponent(itemId)}`);
-      if (disposed) return;
-
-      const targets = [itemId];
-      const parentId =
-        itemData && typeof itemData.parentId === "string" && itemData.parentId.trim()
-          ? itemData.parentId.trim()
-          : "";
-      if (parentId && parentId !== itemId) {
-        targets.unshift(parentId);
-      }
-
-      let combined = { match: false, reason: "none", originJp: false };
-      for (const tid of targets) {
-        const [tItem, tMeta] = await Promise.all([
-          tid === itemId && itemData
-            ? Promise.resolve(itemData)
-            : fetchJsonSafe(`/api/items/${encodeURIComponent(tid)}`),
-          fetchJsonSafe(`/api/items/${encodeURIComponent(tid)}/metadata`),
-        ]);
-        if (disposed) return;
-
-        const rItem = tItem ? classifyMetadataObject(tItem) : { match: false, reason: "none", originJp: false };
-        const rMeta = tMeta ? classifyMetadataObject(tMeta) : { match: false, reason: "none", originJp: false };
-
-        if (rItem.match || rMeta.match) {
-          combined = rItem.match ? rItem : rMeta;
-          break;
-        }
-        if (rItem.originJp || rMeta.originJp) {
-          combined.originJp = true;
-        }
-      }
-
-      cacheMeta(itemId, combined);
-      if (parentId && parentId !== itemId) {
-        cacheMeta(parentId, combined);
-      }
-      if (!disposed && getActiveSeriesIdIfReal() === itemId) {
-        if (combined.match) {
-          detectedForSeries = true;
-          scheduleSwitchAttempt(0);
-        } else {
-          evaluateImagesAndMaybeSwitch();
-        }
-      }
-    } finally {
-      metaInflight.delete(itemId);
-    }
-  }
-
-  function pumpProbeQueue() {
-    while (!disposed && activeProbes.size < MAX_PROBE_CONCURRENCY && probeQueue.length > 0) {
-      const url = probeQueue.shift();
-      if (!url || probedDims.has(url) || probeInflight.has(url)) continue;
-      probeInflight.add(url);
-      const im = new Image();
-      im.decoding = "async";
-      activeProbes.add(im);
-      const finish = () => {
-        im.onload = null;
-        im.onerror = null;
-        activeProbes.delete(im);
-        probeInflight.delete(url);
-        if (im.naturalWidth >= 200 && im.naturalHeight > 0) {
-          probedDims.set(url, { w: im.naturalWidth, h: im.naturalHeight });
-          if (!disposed && !appliedForSeries && !userOverrodeForSeries) {
-            evaluateImagesAndMaybeSwitch();
-          }
-        }
-        pumpProbeQueue();
-      };
-      im.onload = finish;
-      im.onerror = finish;
-      im.src = url;
-    }
-  }
-
-  function enqueueBridgePageProbes() {
-    const pages = getReaderBridge()?.pages;
-    if (!Array.isArray(pages) || pages.length === 0) return;
-
-    const existingSrcs = new Set();
-    const view =
-      document.querySelector(PAGED_VIEW_SELECTOR) ||
-      document.querySelector('[data-slot="continuous-view"]') ||
-      document.querySelector(READER_SHELL_SELECTOR);
-    if (view) {
-      for (const img of view.querySelectorAll("img")) {
-        if (img.closest("[data-bmr-root]")) continue;
-        const src = img.currentSrc || img.src || "";
-        if (src && img.complete && img.naturalWidth >= 200 && img.naturalHeight > 0) {
-          existingSrcs.add(src);
-          probedDims.set(src, { w: img.naturalWidth, h: img.naturalHeight });
-        }
-      }
-    }
-
-    // Prioritize page 1..5 ahead of page 0 when available since page 0 is often a cover.
-    const indices = [];
-    for (let i = 1; i < Math.min(pages.length, MAX_PROBE_PAGES); i += 1) indices.push(i);
-    indices.push(0);
-
-    for (const idx of indices) {
-      const rawUrl = pages[idx]?.url;
-      if (!rawUrl || typeof rawUrl !== "string") continue;
-      let absUrl = rawUrl;
-      try {
-        absUrl = new URL(rawUrl, window.location.href).href;
-      } catch {
-        // Keep rawUrl.
-      }
-      if (existingSrcs.has(absUrl) || probedDims.has(absUrl) || probeInflight.has(absUrl)) continue;
-      if (!probeQueue.includes(absUrl)) probeQueue.push(absUrl);
-    }
-    pumpProbeQueue();
-  }
-
-  function sampleDimensions() {
-    const samples = [];
-    const seen = new Set();
-
-    const view =
-      document.querySelector(PAGED_VIEW_SELECTOR) ||
-      document.querySelector('[data-slot="continuous-view"]') ||
-      document.querySelector(READER_SHELL_SELECTOR);
-    if (view) {
-      for (const img of view.querySelectorAll("img")) {
-        if (img.closest("[data-bmr-root]")) continue;
-        if (!img.complete || img.naturalWidth < 200 || img.naturalHeight <= 0) continue;
-        const key = img.currentSrc || img.src || `dom-${samples.length}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        samples.push({ w: img.naturalWidth, h: img.naturalHeight, ratio: img.naturalHeight / img.naturalWidth });
-      }
-    }
-
-    const pages = getReaderBridge()?.pages;
-    if (Array.isArray(pages)) {
-      const limit = Math.min(pages.length, MAX_PROBE_PAGES);
-      for (let i = 0; i < limit; i += 1) {
-        const rawUrl = pages[i]?.url;
-        if (!rawUrl) continue;
-        let absUrl = rawUrl;
-        try {
-          absUrl = new URL(rawUrl, window.location.href).href;
-        } catch {
-          // Keep rawUrl.
-        }
-        if (seen.has(absUrl)) continue;
-        const dims = probedDims.get(absUrl);
-        if (dims && dims.w >= 200 && dims.h > 0) {
-          seen.add(absUrl);
-          samples.push({ w: dims.w, h: dims.h, ratio: dims.h / dims.w });
-        }
-      }
-    }
-
-    return samples;
-  }
-
-  function isStripGeometry(samples, originJp) {
-    if (samples.length === 0) return false;
-    const portrait = samples.filter((s) => s.ratio >= 1.0);
-    if (portrait.length === 0) return false;
-
-    const ratios = portrait.map((s) => s.ratio).sort((a, b) => a - b);
-    const median = ratios[Math.floor(ratios.length / 2)];
-
-    const widths = portrait.map((s) => s.w);
-    const minW = Math.min(...widths);
-    const maxW = Math.max(...widths);
-    const widthSpread = minW > 0 ? maxW / minW : Infinity;
-
-    // Ultra-tall classic webtoon strips (never occur in normal print manga).
-    // Require >= 2 tall strips when multiple images are present so a single credits stitch can't false-positive.
-    const tallCount = ratios.filter((r) => r >= 2.2).length;
-    if (portrait.length >= 2 && median >= 2.05) return true;
-    if (tallCount >= 2) return true;
-    if (samples.length === 1 && portrait.length === 1 && median >= 2.25) return true;
-
-    // Phone-height / 9:16 sliced strips (common for Bastard, ReLIFE, Tapas, manhua slices).
-    // Standard tankobon/B5 manga pages sit around 1.40-1.55, so 1.72+ with uniform width is a strong strip signal.
-    if (!originJp && portrait.length >= 3 && median >= 1.72 && widthSpread <= 1.08) {
-      return true;
-    }
-
-    return false;
-  }
-
-  function clickPopoverButton(btn) {
-    if (!btn || readButtonActiveState(btn) === true) return false;
-    isSyntheticClick = true;
-    try {
-      btn.click();
-      return true;
-    } finally {
-      isSyntheticClick = false;
-    }
-  }
-
-  function turnOffGapInPopover() {
-    const popover = document.querySelector("[data-bmr-popover-body]");
-    if (!popover) return;
-    // 1. Range slider (e.g. "Page gap" / "Space between pages").
-    for (const slider of popover.querySelectorAll('input[type="range"]')) {
-      if (slider.closest("[data-bmr-root]")) continue;
-      const lbl = (slider.getAttribute("aria-label") || "").toLowerCase();
-      if (lbl.includes("gap") || lbl.includes("space")) {
-        if (nativeRangeValueSetter && Number(slider.value) !== 0) {
-          nativeRangeValueSetter.call(slider, "0");
-          slider.dispatchEvent(new Event("input", { bubbles: true }));
-          slider.dispatchEvent(new Event("change", { bubbles: true }));
-        }
-      }
-    }
-    // 2. Toggle switch or "Off" / "None" / "0" button under "Space between pages".
-    const labelEl = findLeafByRegex(popover, /^space\s+between\s+pages:?$/i, { excludeButtons: true });
-    if (labelEl) {
-      let container = labelEl.parentElement;
-      for (let depth = 0; depth < 4 && container && container !== popover; depth += 1) {
-        if (container.closest("[data-bmr-root]")) break;
-        const text = (container.textContent || "").toLowerCase();
-        if (text.includes("reading direction") || text.includes("zoom") || text.includes("page shadow")) {
-          break;
-        }
-        const sw = container.querySelector('[role="switch"], [data-slot="switch"], input[type="checkbox"]');
-        if (sw && !sw.closest("[data-bmr-root]")) {
-          const isChecked =
-            sw.tagName === "INPUT"
-              ? Boolean(sw.checked)
-              : sw.getAttribute("aria-checked") === "true" ||
-                sw.getAttribute("data-state") === "checked" ||
-                sw.hasAttribute("data-checked");
-          if (isChecked) {
-            isSyntheticClick = true;
-            try {
-              sw.click();
-            } finally {
-              isSyntheticClick = false;
-            }
-          }
-          break;
-        }
-        for (const btn of container.querySelectorAll('button, [role="radio"], [role="tab"]')) {
-          if (btn.closest("[data-bmr-root]")) continue;
-          if (/^(off|none|0|0px|no\s*gap)$/i.test((btn.textContent || "").trim())) {
-            clickPopoverButton(btn);
-            break;
-          }
-        }
-        container = container.parentElement;
-      }
-    }
-  }
-
-  function sendGapOffBehavior() {
-    const behaviors = getReaderBridge()?.context?.behaviors;
-    const candidates = ["gap", "pageGap", "spaceBetweenPages", "pageSpacing", "spacing"];
-    let value = "0";
-    if (behaviors && typeof behaviors === "object") {
-      for (const name of candidates) {
-        if (name in behaviors) {
-          const cur = behaviors[name];
-          if (typeof cur === "boolean") value = false;
-          else if (cur === "true" || cur === "false") value = "false";
-          else if (cur === "on" || cur === "off") value = "off";
-          else if (cur === "none") value = "none";
-          else value = "0";
-          break;
-        }
-      }
-    }
-    return sendReaderBehaviorIfPresent(candidates, value);
-  }
-
-  async function applyFitAndGap() {
-    const fitPromise = sendReaderBehaviorIfPresent(["fit", "pageFit", "scaleMode"], "original");
-    if (fitPromise !== null) await fitPromise;
-    const gapPromise = sendGapOffBehavior();
-    if (gapPromise !== null) await gapPromise;
-
-    const origBtn = findPopoverButtonByRegex(/^(original|actual|none|1:1)$/i);
-    clickPopoverButton(origBtn);
-    turnOffGapInPopover();
-  }
-
-  function isEnabled() {
-    return Boolean(settingsStore?.get?.().autoWebtoon);
-  }
-
-  async function attemptSwitchToContinuous() {
-    if (disposed || !isEnabled() || appliedForSeries || userOverrodeForSeries || switchInFlight) return;
-    if (isReaderContinuousMode()) {
-      appliedForSeries = true;
-      return;
-    }
-    if (switchAttempts >= MAX_SWITCH_ATTEMPTS) return;
-
-    switchInFlight = true;
-    switchAttempts += 1;
-    let dispatched = false;
-    try {
-      const bridge = getReaderBridge();
-      const cmd = bridge?.readerCmd;
-      const behaviors = bridge?.context?.behaviors;
-
-      if (typeof cmd === "function") {
-        const modeCandidates = ["readingMode", "layout", "pageLayout", "mode"];
-        const modeValue = switchAttempts >= 3 ? "continuous" : "scroll";
-        let modeSent = false;
-
-        const modePromise = sendReaderBehaviorIfPresent(modeCandidates, modeValue);
-        if (modePromise !== null) {
-          modeSent = await modePromise;
-        } else if (!behaviors || Object.keys(behaviors).length === 0 || switchAttempts === 1) {
-          // Try documented `readingMode: "scroll"` even when `behaviors` omits it.
-          try {
-            await Promise.resolve(cmd({ command: "behavior", name: "readingMode", value: modeValue }));
-            modeSent = true;
-          } catch {
-            modeSent = false;
-          }
-        }
-        if (modeSent) dispatched = true;
-      }
-
-      if (!isReaderContinuousMode()) {
-        const contBtn = findPopoverButtonByRegex(/^(continuous|long\s*strip|webtoon|vertical)$/i);
-        if (clickPopoverButton(contBtn)) dispatched = true;
-      }
-
-      await applyFitAndGap();
-    } finally {
-      switchInFlight = false;
-    }
-
-    if (disposed || !isEnabled() || userOverrodeForSeries) return;
-    if (isReaderContinuousMode()) {
-      appliedForSeries = true;
-      clearRetryTimer();
-      return;
-    }
-
-    // Retry briefly if mode hasn't settled yet (e.g. bridge mounted after initial image load).
-    if (switchAttempts < MAX_SWITCH_ATTEMPTS) {
-      scheduleSwitchAttempt(dispatched ? RETRY_DELAY_MS : RETRY_DELAY_MS * 1.4);
-    }
-  }
-
-  function scheduleSwitchAttempt(delayMs) {
-    if (disposed || !isEnabled() || appliedForSeries || userOverrodeForSeries) return;
-    clearRetryTimer();
-    retryTimer = window.setTimeout(() => {
-      retryTimer = 0;
-      void attemptSwitchToContinuous();
-    }, delayMs);
-  }
-
-  function evaluateImagesAndMaybeSwitch() {
-    if (disposed || !isEnabled() || appliedForSeries || userOverrodeForSeries) return;
-    if (isReaderContinuousMode()) {
-      appliedForSeries = true;
-      clearRetryTimer();
-      return;
-    }
-    if (detectedForSeries) {
-      scheduleSwitchAttempt(0);
-      return;
-    }
-
-    const seriesId = getActiveSeriesIdIfReal();
-    const meta = seriesId ? metaCache.get(seriesId) : null;
-    if (meta && meta.match) {
-      detectedForSeries = true;
-      scheduleSwitchAttempt(0);
-      return;
-    }
-
-    enqueueBridgePageProbes();
-    const samples = sampleDimensions();
-    if (isStripGeometry(samples, Boolean(meta?.originJp))) {
-      detectedForSeries = true;
-      scheduleSwitchAttempt(0);
-    }
-  }
-
-  function syncSeriesState() {
-    const seriesId = getActiveSeriesIdIfReal() || getCurrentSeriesId();
-    const sessionKey = getSessionKey();
-    if (seriesId !== lastSeriesId) {
-      lastSeriesId = seriesId;
-      appliedForSeries = false;
-      userOverrodeForSeries = false;
-      detectedForSeries = false;
-      switchAttempts = 0;
-      clearRetryTimer();
-      probedDims.clear();
-      cancelProbes();
-    } else if (sessionKey && sessionKey !== lastSessionKey && !userOverrodeForSeries) {
-      // New chapter of the same series: keep applied/override flags, only refresh probes.
-      probedDims.clear();
-      cancelProbes();
-      if (!appliedForSeries) switchAttempts = 0;
-    }
-    lastSessionKey = sessionKey;
-  }
-
-  function check() {
-    if (disposed) return;
-    if (!isEnabled()) {
-      clearRetryTimer();
-      cancelProbes();
-      return;
-    }
-    syncSeriesState();
-    if (appliedForSeries || userOverrodeForSeries) return;
-    if (isReaderContinuousMode()) {
-      appliedForSeries = true;
-      clearRetryTimer();
-      return;
-    }
-
-    const realSeriesId = getActiveSeriesIdIfReal();
-    if (realSeriesId && !metaCache.has(realSeriesId)) {
-      void fetchSeriesMetadata(realSeriesId);
-    }
-
-    evaluateImagesAndMaybeSwitch();
-  }
-
-  const onBridgeUpdate = () => {
-    check();
-  };
-
-  const onUserLayoutClick = (event) => {
-    if (isSyntheticClick || !event.isTrusted) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (!target) return;
-    const btn = target.closest('button, [role="radio"], [role="tab"]');
-    if (!btn || btn.closest("[data-bmr-root]")) return;
-    if (!btn.closest("[data-bmr-popover-body]")) return;
-    const label = (btn.textContent || "").trim();
-    if (LAYOUT_BTN_TEXT_RE.test(label)) {
-      userOverrodeForSeries = true;
-      clearRetryTimer();
-    }
-  };
-
-  window.addEventListener(BRIDGE_CONTEXT_EVENT, onBridgeUpdate);
-  window.addEventListener(BRIDGE_PAGES_EVENT, onBridgeUpdate);
-  document.addEventListener("click", onUserLayoutClick, true);
-
-  return {
-    check,
-    reset() {
-      lastSeriesId = null;
-      lastSessionKey = "";
-      appliedForSeries = false;
-      userOverrodeForSeries = false;
-      detectedForSeries = false;
-      switchAttempts = 0;
-      clearRetryTimer();
-      probedDims.clear();
-      cancelProbes();
-    },
-    destroy() {
-      disposed = true;
-      clearRetryTimer();
-      cancelProbes();
-      window.removeEventListener(BRIDGE_CONTEXT_EVENT, onBridgeUpdate);
-      window.removeEventListener(BRIDGE_PAGES_EVENT, onBridgeUpdate);
-      document.removeEventListener("click", onUserLayoutClick, true);
-    },
-  };
-}
-
-// ── Zoom Start Position ─────────────────────────────────────────────────────
-function createZoomStartController() {
+// ── Zoom Start Position (Mihon ZoomStartType parity) ────────────────────────
+function createZoomStartController(settingsStore) {
   let lastSig = "";
 
   function findHorizontalScroller() {
@@ -3992,19 +3676,28 @@ function createZoomStartController() {
     const img = Array.from(pagedView.querySelectorAll("img")).find(
       (el) => !el.closest("[data-bmr-root]")
     );
-    const sig = img ? img.currentSrc || img.getAttribute("src") || "" : "";
+    const mode = settingsStore?.get?.().zoomStart || "auto";
+    const imgSrc = img ? img.currentSrc || img.getAttribute("src") || "" : "";
+    const sig = imgSrc ? `${imgSrc}|${mode}` : "";
     if (!force && (!sig || sig === lastSig)) return;
     lastSig = sig;
 
     const scroller = findHorizontalScroller();
     if (!scroller) return;
 
-    // Top-right for RTL, top-left for LTR.
-    const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
     const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-
     if (maxX > 2) {
-      scroller.scrollLeft = rtl ? maxX : 0;
+      if (mode === "left") {
+        scroller.scrollLeft = 0;
+      } else if (mode === "right") {
+        scroller.scrollLeft = maxX;
+      } else if (mode === "center") {
+        scroller.scrollLeft = Math.round(maxX / 2);
+      } else {
+        // Automatic: top-right for RTL, top-left for LTR.
+        const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
+        scroller.scrollLeft = rtl ? maxX : 0;
+      }
     }
     if (scroller.scrollHeight > scroller.clientHeight + 2) {
       scroller.scrollTop = 0;
@@ -4040,7 +3733,6 @@ function dispatchReaderTurnKey(key) {
 }
 
 // ── Geometry helpers (zero-thrash untransformed & visible crop bounds) ──────
-const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 function parseCssScale(str) {
   if (!str || str === "none") return [1, 1];
@@ -4321,11 +4013,120 @@ function getVisiblePagedImages(view) {
   });
 }
 
+// Detects chapter-end / error / dialog UI inside paged-view so plugin stages never cover it.
+function hasPagedViewEndOverlay(view) {
+  if (!view) return false;
+  const dialogSel =
+    '[role="dialog"], [role="alertdialog"], [data-slot*="dialog"], [data-slot*="end-card"], [data-slot*="chapter-end"]';
+  for (const el of view.querySelectorAll(dialogSel)) {
+    if (el.closest("[data-bmr-root]")) continue;
+    if (el.hasAttribute("hidden") || el.getAttribute("data-state") === "closed") continue;
+    if (el.getAttribute("aria-hidden") === "true") continue;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.05) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 4 && r.height > 4) return true;
+  }
+  for (const el of view.querySelectorAll('button, a[href], [role="button"]')) {
+    if (el.closest("[data-bmr-root]")) continue;
+    const text = (el.textContent || "").trim();
+    if (text.length === 0) continue;
+    if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") continue;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.05) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 4 && r.height > 4) return true;
+  }
+  return false;
+}
+
+// ── Unified Camera & Even-Stop (u, v) Reading-Order Helpers ─────────────────
+const CAM_EDGE_EPS_PX = 2;
+const CAM_MIN_HOP_PX = 48;
+
+function computeAxisBounds(vpSize, renSize) {
+  if (renSize <= vpSize + 0.5) {
+    const center = Math.round((vpSize - renSize) / 2);
+    return { min: center, max: center, overflow: 0 };
+  }
+  return { min: vpSize - renSize, max: 0, overflow: renSize - vpSize };
+}
+
+function buildReadingStops(overflow, vpSize, stepRatio = 0.85) {
+  if (overflow <= CAM_EDGE_EPS_PX) return [0];
+  const segments = Math.max(1, Math.ceil(overflow / (Math.max(1, vpSize) * stepRatio)));
+  const out = new Array(segments + 1);
+  for (let i = 0; i <= segments; i += 1) out[i] = i / segments;
+  return out;
+}
+
+function nextReadingStop(cur, stops, overflow, isForward) {
+  if (overflow <= CAM_EDGE_EPS_PX) return null;
+  const eps = CAM_EDGE_EPS_PX / overflow;
+  const minDelta = Math.min(isForward ? 1 - cur : cur, CAM_MIN_HOP_PX / overflow);
+  if (isForward) {
+    if (1 - cur <= eps) return null;
+    for (let i = 0; i < stops.length; i += 1) {
+      if (stops[i] >= cur + minDelta - 1e-6) return stops[i];
+    }
+    return 1;
+  }
+  if (cur <= eps) return null;
+  for (let i = stops.length - 1; i >= 0; i -= 1) {
+    if (stops[i] <= cur - minDelta + 1e-6) return stops[i];
+  }
+  return 0;
+}
+
+function stepReadingOrder(backend, isForward, rtl) {
+  const { u, v, overflowX, overflowY, vpW, vpH } = backend.getReadingState(rtl);
+  const xStops = buildReadingStops(overflowX, vpW);
+  const yStops = buildReadingStops(overflowY, vpH);
+
+  // Column-first (N-pattern): top -> bottom of current column, then next column reset to top
+  // (or bottom when stepping backward). RTL default: top-right -> bottom-right -> top-left -> bottom-left.
+  const nextV = nextReadingStop(v, yStops, overflowY, isForward);
+  if (nextV !== null) {
+    backend.setReadingState(u, nextV, rtl);
+    return true;
+  }
+  const nextU = nextReadingStop(u, xStops, overflowX, isForward);
+  if (nextU !== null) {
+    backend.setReadingState(nextU, isForward ? 0 : 1, rtl);
+    return true;
+  }
+  return false;
+}
+
+function uvToCamera(u, v, xBounds, yBounds, rtl) {
+  const tx = rtl
+    ? xBounds.min + u * (xBounds.max - xBounds.min)
+    : xBounds.max - u * (xBounds.max - xBounds.min);
+  const ty = yBounds.max - v * (yBounds.max - yBounds.min);
+  return {
+    tx: clamp(tx, xBounds.min, xBounds.max),
+    ty: clamp(ty, yBounds.min, yBounds.max),
+  };
+}
+
+function cameraToUv(tx, ty, xBounds, yBounds, rtl) {
+  const spanX = xBounds.max - xBounds.min;
+  const spanY = yBounds.max - yBounds.min;
+  const u =
+    spanX <= 0.5 ? 0 : clamp(rtl ? (tx - xBounds.min) / spanX : (xBounds.max - tx) / spanX, 0, 1);
+  const v = spanY <= 0.5 ? 0 : clamp((yBounds.max - ty) / spanY, 0, 1);
+  return { u, v };
+}
+
 // ── Crop Borders ────────────────────────────────────────────────────────────
 function createCropBordersController(settingsStore, filters = null, fitTracker = null) {
   const MAX_CACHE_ENTRIES = 500;
-  const WHITE_MIN = 248;
-  const MAX_CHROMA = 8;
+  // Matches Mihon's image-decoder (borders.h / borders.cpp):
+  // A line is treated as having content if > 0.25% of it is filled (sampled at stride 2).
+  const FILLED_RATIO_LIMIT = 0.0025;
+  const BORDER_THRESHOLD = 0.75;
+  const THRESHOLD_FOR_BLACK = Math.floor(255.0 * BORDER_THRESHOLD); // 191
+  const THRESHOLD_FOR_WHITE = Math.floor(255.0 - 255.0 * BORDER_THRESHOLD); // 63
   const ZERO_INFO = { status: "none", topFrac: 0, rightFrac: 0, bottomFrac: 0, leftFrac: 0 };
 
   const cache = new Map(); // src -> { status, topFrac, rightFrac, bottomFrac, leftFrac }
@@ -4333,19 +4134,297 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   const watchedLoadImgs = new WeakSet();
   const decodingImgs = new WeakMap(); // img -> src
   const decodedOk = new WeakMap(); // img -> src
-  const spreadStages = new Map(); // viewEl -> { stage, leftSlot, leftImg, rightSlot, rightImg, tintEl, sig, probeSig, sx, sy, originLeft, originTop, snapshotItems }
+  const erroredImgs = new WeakMap(); // img -> src
+  const spreadStages = new Map(); // viewEl -> { stage, leftSlot, leftImg, rightSlot, rightImg, tintEl, sig, probeSig, sx, sy, originLeft, originTop, lastLeftCss, lastTopCss, snapshotItems }
   const spreadStyleObservers = new Map(); // viewEl -> MutationObserver
+  const emptyImgsTimers = new Map(); // viewEl -> timeoutId
   const seamMarked = new Map(); // el -> { side, txCss }
   let lastSessionKey = "";
   let scratchCanvas = null;
   let scratchCtx = null;
+  let scratchGray = null;
   let corsBlockedCount = 0;
   let croppedCount = 0;
   let resizeObserver = null;
   let resizeRaf = 0;
+  let preloaderCheck = null;
+  let settledListener = null;
+  let zoomFactorGetter = null;
+  let camAnimRaf = 0;
+  let camDrag = null; // { pointerId, target, pv, entry, startX, startY, startTx, startTy, moved, captured }
+  let camSuppressClickUntil = 0;
+  let camBypassEvents = false;
+  let lastCamTurnDir = "forward";
+  let lastCamPageIdx = null;
+  let disposed = false;
+
+  function cancelCamAnim() {
+    if (camAnimRaf) {
+      window.cancelAnimationFrame(camAnimRaf);
+      camAnimRaf = 0;
+    }
+  }
+
+  function applyCameraTransform(entry) {
+    if (!entry || !entry.camera) return;
+    const dpr = window.devicePixelRatio || 1;
+    const effDprX = Math.max(0.25, dpr * (entry.sx || 1));
+    const effDprY = Math.max(0.25, dpr * (entry.sy || 1));
+    const tx = Math.round(entry.tx * effDprX) / effDprX;
+    const ty = Math.round(entry.ty * effDprY) / effDprY;
+    entry.tx = tx;
+    entry.ty = ty;
+    entry.camera.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+    // Keep snapshot items in sync with camera translation.
+    if (Array.isArray(entry.snapshotItems)) {
+      const stageLeft = entry.stageLeft || 0;
+      const stageTop = entry.stageTop || 0;
+      const sx = entry.sx || 1;
+      const sy = entry.sy || 1;
+      for (const it of entry.snapshotItems) {
+        if (it._baseLeft !== undefined) {
+          it.left = stageLeft + (tx + (it._baseLeft || 0)) * sx;
+          it.top = stageTop + (ty + (it._baseTop || 0)) * sy;
+          it.visibleRect.left = stageLeft + (tx + (it._baseVisLeft || 0)) * sx;
+          it.visibleRect.top = stageTop + (ty + (it._baseVisTop || 0)) * sy;
+        }
+      }
+    }
+  }
+
+  function getInitialCameraUv(rtl, isBackward) {
+    if (isBackward) return { u: 1, v: 1 };
+    const mode = settingsStore?.get?.().zoomStart || "auto";
+    if (mode === "left") return { u: rtl ? 1 : 0, v: 0 };
+    if (mode === "right") return { u: rtl ? 0 : 1, v: 0 };
+    if (mode === "center") return { u: 0.5, v: 0 };
+    return { u: 0, v: 0 };
+  }
+
+  function getActiveCameraEntry() {
+    for (const [view, entry] of spreadStages.entries()) {
+      if (
+        view.isConnected &&
+        entry.stage.isConnected &&
+        view.hasAttribute("data-bmr-spread-crop-active") &&
+        entry.xBounds &&
+        entry.yBounds
+      ) {
+        return { view, entry };
+      }
+    }
+    return null;
+  }
+
+  function animateCameraTo(entry, targetTx, targetTy) {
+    cancelCamAnim();
+    const startTx = entry.tx;
+    const startTy = entry.ty;
+    const dx = targetTx - startTx;
+    const dy = targetTy - startTy;
+    if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) return false;
+    const startAt = performance.now();
+    const DURATION_MS = 250; // Matches Mihon ReaderPageImageView.pan (250ms EASE_OUT_QUAD).
+    const tick = (now) => {
+      if (disposed || !entry.camera || !entry.camera.isConnected) {
+        camAnimRaf = 0;
+        return;
+      }
+      const t = clamp((now - startAt) / DURATION_MS, 0, 1);
+      const eased = 1 - (1 - t) * (1 - t);
+      entry.tx = clamp(startTx + dx * eased, entry.xBounds.min, entry.xBounds.max);
+      entry.ty = clamp(startTy + dy * eased, entry.yBounds.min, entry.yBounds.max);
+      applyCameraTransform(entry);
+      if (t < 1) {
+        camAnimRaf = window.requestAnimationFrame(tick);
+      } else {
+        camAnimRaf = 0;
+      }
+    };
+    camAnimRaf = window.requestAnimationFrame(tick);
+    return true;
+  }
+
+  function resolvePanRtl(rtl) {
+    return settingsStore?.get?.().navigatePanInvert ? !rtl : rtl;
+  }
+
+  function tryStepCamera(isForward, rtl) {
+    const active = getActiveCameraEntry();
+    if (!active) return false;
+    const { entry } = active;
+    if (entry.xBounds.overflow <= CAM_EDGE_EPS_PX && entry.yBounds.overflow <= CAM_EDGE_EPS_PX) {
+      lastCamTurnDir = isForward ? "forward" : "backward";
+      return false;
+    }
+    const panRtl = resolvePanRtl(rtl);
+    const backend = {
+      getReadingState: (dirRtl) => {
+        const uv = cameraToUv(entry.tx, entry.ty, entry.xBounds, entry.yBounds, dirRtl);
+        return {
+          u: uv.u,
+          v: uv.v,
+          overflowX: entry.xBounds.overflow,
+          overflowY: entry.yBounds.overflow,
+          vpW: entry.vpW,
+          vpH: entry.vpH,
+        };
+      },
+      setReadingState: (nextU, nextV, dirRtl) => {
+        entry.camU = nextU;
+        entry.camV = nextV;
+        const pos = uvToCamera(nextU, nextV, entry.xBounds, entry.yBounds, dirRtl);
+        animateCameraTo(entry, pos.tx, pos.ty);
+      },
+    };
+    const consumed = stepReadingOrder(backend, isForward, panRtl);
+    if (!consumed) {
+      lastCamTurnDir = isForward ? "forward" : "backward";
+    }
+    return consumed;
+  }
+
+  function endCamDrag() {
+    if (!camDrag) return false;
+    const prev = camDrag;
+    camDrag = null;
+    if (prev.pv) prev.pv.removeAttribute("data-bmr-camera-panning");
+    if (prev.captured && typeof prev.pv.releasePointerCapture === "function") {
+      try {
+        prev.pv.releasePointerCapture(prev.pointerId);
+      } catch {
+        // Ignore capture release errors.
+      }
+    }
+    return prev.moved;
+  }
+
+  const onCamPointerDown = (event) => {
+    if (camBypassEvents) return;
+    if (camDrag) endCamDrag();
+    if (event.button !== 0 || event.isPrimary === false) return;
+    if (hasOpenReaderDialogOrPopover()) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest(CHROME_TARGET_SELECTOR)) return;
+    const pv = target.closest(PAGED_VIEW_SELECTOR);
+    if (!pv || !pv.hasAttribute("data-bmr-spread-crop-active")) return;
+    const entry = spreadStages.get(pv);
+    if (!entry || !entry.xBounds || !entry.yBounds) return;
+    if (entry.xBounds.overflow <= 0.5 && entry.yBounds.overflow <= 0.5) return;
+    // Leave pointerdown untouched so normal clicks (< 4px move) reach Caye natively.
+    camDrag = {
+      pointerId: event.pointerId,
+      target,
+      pv,
+      entry,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTx: entry.tx,
+      startTy: entry.ty,
+      moved: false,
+      captured: false,
+    };
+  };
+
+  const onCamMouseDown = (event) => {
+    if (camBypassEvents || !camDrag || !camDrag.moved) return;
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  };
+
+  const onCamPointerMove = (event) => {
+    if (camBypassEvents || !camDrag || event.pointerId !== camDrag.pointerId) return;
+    if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
+      if (endCamDrag()) camSuppressClickUntil = Date.now() + 250;
+      return;
+    }
+    const dx = event.clientX - camDrag.startX;
+    const dy = event.clientY - camDrag.startY;
+    if (!camDrag.moved) {
+      if (Math.hypot(dx, dy) < 4) return;
+      camDrag.moved = true;
+      cancelCamAnim();
+      camDrag.pv.setAttribute("data-bmr-camera-panning", "");
+      if (typeof PointerEvent === "function" && camDrag.target) {
+        camBypassEvents = true;
+        try {
+          camDrag.target.dispatchEvent(
+            new PointerEvent("pointercancel", {
+              bubbles: true,
+              cancelable: false,
+              composed: true,
+              pointerId: event.pointerId,
+              isPrimary: true,
+            })
+          );
+        } finally {
+          camBypassEvents = false;
+        }
+      }
+      if (typeof camDrag.pv.setPointerCapture === "function") {
+        try {
+          camDrag.pv.setPointerCapture(event.pointerId);
+          camDrag.captured = true;
+        } catch {
+          // Ignore capture errors.
+        }
+      }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    const { entry } = camDrag;
+    const sx = entry.sx || 1;
+    const sy = entry.sy || 1;
+    entry.tx = clamp(camDrag.startTx + dx / sx, entry.xBounds.min, entry.xBounds.max);
+    entry.ty = clamp(camDrag.startTy + dy / sy, entry.yBounds.min, entry.yBounds.max);
+    const rtl = resolvePanRtl(getBridgeDirection() ?? detectRtlFromDom() ?? false);
+    const uv = cameraToUv(entry.tx, entry.ty, entry.xBounds, entry.yBounds, rtl);
+    entry.camU = uv.u;
+    entry.camV = uv.v;
+    applyCameraTransform(entry);
+  };
+
+  const onCamPointerEnd = (event) => {
+    if (camBypassEvents || !camDrag || event.pointerId !== camDrag.pointerId) return;
+    const wasDrag = endCamDrag();
+    if (wasDrag) {
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      camSuppressClickUntil = Date.now() + 250;
+      event.preventDefault();
+    }
+  };
+
+  const onCamClickCapture = (event) => {
+    if (camBypassEvents) return;
+    if (Date.now() < camSuppressClickUntil) {
+      camSuppressClickUntil = 0;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+  };
+
+  window.addEventListener("pointerdown", onCamPointerDown, true);
+  window.addEventListener("mousedown", onCamMouseDown, true);
+  window.addEventListener("pointermove", onCamPointerMove, true);
+  window.addEventListener("pointerup", onCamPointerEnd, true);
+  window.addEventListener("pointercancel", onCamPointerEnd, true);
+  window.addEventListener("lostpointercapture", onCamPointerEnd, true);
+  window.addEventListener("click", onCamClickCapture, true);
   const lastObservedSizes = new WeakMap();
   const observedViews = new WeakSet();
   const listeners = new Set();
+
+  function notifySettled() {
+    if (disposed || typeof settledListener !== "function") return;
+    try {
+      settledListener();
+    } catch {
+      // Ignore listener errors.
+    }
+  }
 
   function resolveImgSrc(img) {
     if (!img) return { src: "", attrSrc: "", curSrc: "", swapping: false };
@@ -4367,9 +4446,10 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   }
 
   function syncSessionCache() {
-    const bridge = getReaderBridge();
-    const ctx = bridge?.context;
-    const key = `${bridge?.pagesSessionKey || ""}|${ctx?.sessionId || ""}|${ctx?.itemId || ""}|${ctx?.childId || ""}`;
+    const ctx = getReaderBridge()?.context;
+    const key = `${ctx?.sessionId || ""}|${ctx?.itemId || ""}|${ctx?.childId || ""}`;
+    // Ignore transient empty context updates (e.g. before bridge mounts or during remount).
+    if (key === "||") return;
     if (key !== lastSessionKey) {
       if (lastSessionKey) {
         cache.clear();
@@ -4382,51 +4462,50 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     if (!img || !src) return false;
     if (cache.has(src)) return true;
     if (decodedOk.get(img) === src) return true;
+    if (typeof preloaderCheck === "function" && preloaderCheck(src)) {
+      decodedOk.set(img, src);
+      return true;
+    }
     if (typeof img.decode !== "function") return true;
     if (decodingImgs.get(img) === src) return false;
 
     decodingImgs.set(img, src);
-    img.decode().then(
-      () => {
-        if (decodingImgs.get(img) === src) decodingImgs.delete(img);
-        if (!img.isConnected) return;
-        const info = resolveImgSrc(img);
-        if (info.swapping || info.src !== src || !img.complete || img.naturalWidth <= 0) {
-          return;
-        }
+    let finished = false;
+    let timeoutId = 0;
+    const finish = (ok) => {
+      if (finished) return;
+      finished = true;
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+        timeoutId = 0;
+      }
+      if (decodingImgs.get(img) === src) decodingImgs.delete(img);
+      if (disposed || !img.isConnected) return;
+      const info = resolveImgSrc(img);
+      if (info.swapping || info.src !== src) return;
+      if (img.complete && img.naturalWidth > 0) {
         decodedOk.set(img, src);
         analyzeImage(img, src);
         apply();
-      },
-      () => {
-        if (decodingImgs.get(img) === src) decodingImgs.delete(img);
-        if (!img.isConnected) return;
-        const info = resolveImgSrc(img);
-        if (info.src === src) {
-          clearPending(img);
-          clearImg(img);
-        }
+        notifySettled();
+        return;
       }
+      if (!ok && img.complete && img.naturalWidth <= 0) {
+        erroredImgs.set(img, src);
+      }
+      clearPending(img);
+      clearImg(img);
+      notifySettled();
+    };
+    timeoutId = window.setTimeout(() => {
+      timeoutId = 0;
+      finish(true);
+    }, 1200);
+    img.decode().then(
+      () => finish(true),
+      () => finish(false)
     );
     return false;
-  }
-
-  function getHorizontalClipCap(img, bw, remainW) {
-    if (bw <= 1 || remainW <= 0.05) return Infinity;
-    let cap = Infinity;
-    let node = img?.parentElement;
-    for (let i = 0; i < 4 && node && node !== document.body; i += 1) {
-      if (node.matches(`${PAGED_VIEW_SELECTOR}, [data-slot="continuous-view"]`)) break;
-      const ox = window.getComputedStyle(node).overflowX;
-      if (ox === "hidden" || ox === "clip") {
-        const cw = node.clientWidth;
-        if (cw > 1) {
-          cap = Math.min(cap, Math.max(1, cw / (bw * remainW)));
-        }
-      }
-      node = node.parentElement;
-    }
-    return cap;
   }
 
   const detectFitMode = (viewEl, img, viewRect, isContinuous) =>
@@ -4505,19 +4584,10 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     return scratchCtx;
   }
 
-  function setCropHosts(img, active) {
-    let node = img?.parentElement;
-    for (let i = 0; i < 4 && node && node !== document.body; i += 1) {
-      if (node.matches(`${PAGED_VIEW_SELECTOR}, [data-slot="continuous-view"]`)) break;
-      if (active) {
-        if (!node.hasAttribute("data-bmr-crop-host")) {
-          node.setAttribute("data-bmr-crop-host", "");
-        }
-      } else if (!node.querySelector("img[data-bmr-cropped]")) {
-        node.removeAttribute("data-bmr-crop-host");
-      }
-      node = node.parentElement;
-    }
+  function clearViewCropClip(viewEl) {
+    if (!viewEl) return;
+    if (viewEl.hasAttribute("data-bmr-crop-clip-x")) viewEl.removeAttribute("data-bmr-crop-clip-x");
+    if (viewEl.hasAttribute("data-bmr-crop-clip-y")) viewEl.removeAttribute("data-bmr-crop-clip-y");
   }
 
   function clearPending(img) {
@@ -4553,7 +4623,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     img.style.removeProperty("--bmr-crop-clip");
     img.style.removeProperty("--bmr-crop-translate");
     img.style.removeProperty("--bmr-crop-scale");
-    setCropHosts(img, false);
+    img.style.removeProperty("--bmr-crop-margin");
   }
 
   function clearSeamMarks(scopeEl = null) {
@@ -4579,6 +4649,11 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   }
 
   function clearSpreadStage(viewEl) {
+    const emptyTimer = emptyImgsTimers.get(viewEl);
+    if (emptyTimer) {
+      window.clearTimeout(emptyTimer);
+      emptyImgsTimers.delete(viewEl);
+    }
     detachSpreadStyleObserver(viewEl);
     const entry = spreadStages.get(viewEl);
     if (entry) {
@@ -4626,13 +4701,133 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     if (watchedLoadImgs.has(img)) return;
     watchedLoadImgs.add(img);
     const onDone = () => {
+      erroredImgs.delete(img);
       apply();
     };
     img.addEventListener("load", onDone);
     img.addEventListener("error", () => {
+      const si = resolveImgSrc(img);
+      erroredImgs.set(img, si.src || "__err__");
       clearPending(img);
       clearImg(img);
+      notifySettled();
     });
+  }
+
+  function findBorderTop(gray, width, height) {
+    const filledLimit = Math.round((width * FILLED_RATIO_LIMIT) / 2);
+    let whitePixels = 0;
+    let blackPixels = 0;
+    for (let x = 0; x < width; x += 2) {
+      const px = gray[x];
+      if (px < THRESHOLD_FOR_BLACK) blackPixels += 1;
+      else if (px > THRESHOLD_FOR_WHITE) whitePixels += 1;
+    }
+    if (whitePixels > filledLimit && blackPixels > filledLimit) return 0;
+    const detectWhite = blackPixels > filledLimit;
+
+    for (let y = 1; y < height; y += 1) {
+      const rowOffset = y * width;
+      let filledCount = 0;
+      if (detectWhite) {
+        for (let x = 0; x < width; x += 2) {
+          if (gray[rowOffset + x] > THRESHOLD_FOR_WHITE) filledCount += 1;
+        }
+      } else {
+        for (let x = 0; x < width; x += 2) {
+          if (gray[rowOffset + x] < THRESHOLD_FOR_BLACK) filledCount += 1;
+        }
+      }
+      if (filledCount > filledLimit) return y;
+    }
+    return 0;
+  }
+
+  function findBorderBottom(gray, width, height) {
+    const filledLimit = Math.round((width * FILLED_RATIO_LIMIT) / 2);
+    let whitePixels = 0;
+    let blackPixels = 0;
+    const lastRowOffset = (height - 1) * width;
+    for (let x = 0; x < width; x += 2) {
+      const px = gray[lastRowOffset + x];
+      if (px < THRESHOLD_FOR_BLACK) blackPixels += 1;
+      else if (px > THRESHOLD_FOR_WHITE) whitePixels += 1;
+    }
+    if (whitePixels > filledLimit && blackPixels > filledLimit) return height;
+    const detectWhite = blackPixels > filledLimit;
+
+    for (let y = height - 2; y > 0; y -= 1) {
+      const rowOffset = y * width;
+      let filledCount = 0;
+      if (detectWhite) {
+        for (let x = 0; x < width; x += 2) {
+          if (gray[rowOffset + x] > THRESHOLD_FOR_WHITE) filledCount += 1;
+        }
+      } else {
+        for (let x = 0; x < width; x += 2) {
+          if (gray[rowOffset + x] < THRESHOLD_FOR_BLACK) filledCount += 1;
+        }
+      }
+      if (filledCount > filledLimit) return y + 1;
+    }
+    return height;
+  }
+
+  function findBorderLeft(gray, width, height, top, bottom) {
+    const filledLimit = Math.round((height * FILLED_RATIO_LIMIT) / 2);
+    let whitePixels = 0;
+    let blackPixels = 0;
+    for (let y = top; y < bottom; y += 2) {
+      const px = gray[y * width];
+      if (px < THRESHOLD_FOR_BLACK) blackPixels += 1;
+      else if (px > THRESHOLD_FOR_WHITE) whitePixels += 1;
+    }
+    if (whitePixels > filledLimit && blackPixels > filledLimit) return 0;
+    const detectWhite = blackPixels > filledLimit;
+
+    for (let x = 1; x < width; x += 1) {
+      let filledCount = 0;
+      if (detectWhite) {
+        for (let y = top; y < bottom; y += 2) {
+          if (gray[y * width + x] > THRESHOLD_FOR_WHITE) filledCount += 1;
+        }
+      } else {
+        for (let y = top; y < bottom; y += 2) {
+          if (gray[y * width + x] < THRESHOLD_FOR_BLACK) filledCount += 1;
+        }
+      }
+      if (filledCount > filledLimit) return x;
+    }
+    return 0;
+  }
+
+  function findBorderRight(gray, width, height, top, bottom) {
+    const filledLimit = Math.round((height * FILLED_RATIO_LIMIT) / 2);
+    let whitePixels = 0;
+    let blackPixels = 0;
+    const lastX = width - 1;
+    for (let y = top; y < bottom; y += 2) {
+      const px = gray[y * width + lastX];
+      if (px < THRESHOLD_FOR_BLACK) blackPixels += 1;
+      else if (px > THRESHOLD_FOR_WHITE) whitePixels += 1;
+    }
+    if (whitePixels > filledLimit && blackPixels > filledLimit) return width;
+    const detectWhite = blackPixels > filledLimit;
+
+    for (let x = width - 2; x > 0; x -= 1) {
+      let filledCount = 0;
+      if (detectWhite) {
+        for (let y = top; y < bottom; y += 2) {
+          if (gray[y * width + x] > THRESHOLD_FOR_WHITE) filledCount += 1;
+        }
+      } else {
+        for (let y = top; y < bottom; y += 2) {
+          if (gray[y * width + x] < THRESHOLD_FOR_BLACK) filledCount += 1;
+        }
+      }
+      if (filledCount > filledLimit) return x + 1;
+    }
+    return width;
   }
 
   function analyzeImage(img, srcOverride = "") {
@@ -4643,9 +4838,13 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
 
     const nw = img.naturalWidth;
     const nh = img.naturalHeight;
-    if (nw < 16 || nh < 16) return null;
+    if (nw < 16 || nh < 16) {
+      const res = { status: "none" };
+      cacheSet(src, res);
+      return res;
+    }
 
-    // Cap long edge at 1200px to keep thin panel borders intact with ~3x faster readback.
+    // Cap long edge at 1200px so Mihon's 0.25% filledRatioLimit stays faithful to full-res pages.
     const maxDim = 1200;
     const factor = Math.min(1, maxDim / Math.max(nw, nh));
     const cw = Math.max(1, Math.round(nw * factor));
@@ -4653,10 +4852,14 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
 
     let imgData;
     try {
-      const resized = !scratchCanvas || scratchCanvas.width !== cw || scratchCanvas.height !== ch;
       const ctx = getScratchContext(cw, ch);
-      if (!ctx) return null;
-      if (!resized) ctx.clearRect(0, 0, cw, ch);
+      if (!ctx) {
+        const res = { status: "none" };
+        cacheSet(src, res);
+        return res;
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, cw, ch);
       ctx.drawImage(img, 0, 0, cw, ch);
       imgData = ctx.getImageData(0, 0, cw, ch);
     } catch {
@@ -4670,93 +4873,30 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     const pixels = imgData.data;
     const totalW = cw;
     const totalH = ch;
-
-    // Uint32Array fast path with near-white chroma tolerance for JPEG ringing.
-    let rowAllWhite;
-    let colAllWhite;
-    if (IS_LITTLE_ENDIAN && pixels.buffer && pixels.byteOffset % 4 === 0) {
-      const u32 = new Uint32Array(pixels.buffer, pixels.byteOffset, totalW * totalH);
-      const isWhite32 = (px) => {
-        if (px === 0xffffffff || px === 0x00000000) return true;
-        if ((px >>> 24) < 16) return true;
-        const r = px & 0xff;
-        const g = (px >>> 8) & 0xff;
-        const b = (px >>> 16) & 0xff;
-        if (r < WHITE_MIN || g < WHITE_MIN || b < WHITE_MIN) return false;
-        const max = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
-        const min = r <= g ? (r <= b ? r : b) : (g <= b ? g : b);
-        return max - min <= MAX_CHROMA;
-      };
-      rowAllWhite = (y) => {
-        const start = y * totalW;
-        const end = start + totalW;
-        for (let i = start; i < end; i += 1) {
-          if (!isWhite32(u32[i])) return false;
-        }
-        return true;
-      };
-      colAllWhite = (x, yStart, yEnd) => {
-        let idx = yStart * totalW + x;
-        for (let y = yStart; y <= yEnd; y += 1) {
-          if (!isWhite32(u32[idx])) return false;
-          idx += totalW;
-        }
-        return true;
-      };
-    } else {
-      const isWhiteIdx = (i) => {
-        if (pixels[i + 3] < 16) return true;
-        const r = pixels[i];
-        const g = pixels[i + 1];
-        const b = pixels[i + 2];
-        if (r < WHITE_MIN || g < WHITE_MIN || b < WHITE_MIN) return false;
-        const max = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
-        const min = r <= g ? (r <= b ? r : b) : (g <= b ? g : b);
-        return max - min <= MAX_CHROMA;
-      };
-      rowAllWhite = (y) => {
-        let i = y * totalW * 4;
-        const end = i + totalW * 4;
-        for (; i < end; i += 4) {
-          if (!isWhiteIdx(i)) return false;
-        }
-        return true;
-      };
-      colAllWhite = (x, yStart, yEnd) => {
-        const stride = totalW * 4;
-        let i = yStart * stride + x * 4;
-        for (let y = yStart; y <= yEnd; y += 1) {
-          if (!isWhiteIdx(i)) return false;
-          i += stride;
-        }
-        return true;
-      };
+    const count = totalW * totalH;
+    if (!scratchGray || scratchGray.length < count) {
+      scratchGray = new Uint8Array(count);
+    }
+    const gray = scratchGray;
+    // BT.601 luminance matching libjpeg JCS_GRAYSCALE used by Mihon's image-decoder.
+    for (let i = 0, p = 0; i < count; i += 1, p += 4) {
+      gray[i] = (77 * pixels[p] + 150 * pixels[p + 1] + 29 * pixels[p + 2]) >> 8;
     }
 
-    let t = 0;
-    while (t < totalH && rowAllWhite(t)) t += 1;
-    // All-white blank page — never crop it away.
-    if (t >= totalH) {
+    const top = findBorderTop(gray, totalW, totalH);
+    const bottom = findBorderBottom(gray, totalW, totalH);
+    if (bottom <= top) {
       const res = { status: "none" };
       cacheSet(src, res);
       return res;
     }
+    const left = findBorderLeft(gray, totalW, totalH, top, bottom);
+    const right = findBorderRight(gray, totalW, totalH, top, bottom);
 
-    let b = 0;
-    while (t + b < totalH && rowAllWhite(totalH - 1 - b)) b += 1;
-    const yStart = t;
-    const yEnd = totalH - 1 - b;
-
-    let l = 0;
-    while (l < totalW && colAllWhite(l, yStart, yEnd)) l += 1;
-    if (l >= totalW) {
-      const res = { status: "none" };
-      cacheSet(src, res);
-      return res;
-    }
-
-    let r = 0;
-    while (l + r < totalW && colAllWhite(totalW - 1 - r, yStart, yEnd)) r += 1;
+    const t = top;
+    const b = totalH - bottom;
+    const l = left;
+    const r = totalW - right;
 
     if (t === 0 && b === 0 && l === 0 && r === 0) {
       const res = { status: "none" };
@@ -4765,7 +4905,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     }
 
     // Keep at least 10% of both axes.
-    if (totalW - l - r < totalW * 0.1 || totalH - t - b < totalH * 0.1) {
+    if (right - left < totalW * 0.1 || bottom - top < totalH * 0.1) {
       const res = { status: "none" };
       cacheSet(src, res);
       return res;
@@ -4782,113 +4922,6 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     croppedCount += 1;
     notify();
     return res;
-  }
-
-  function computeBoxMetrics(img, info, viewEl, viewRect, fitMode, isContinuous) {
-    const nw = img.naturalWidth;
-    const nh = img.naturalHeight;
-    if (nw <= 0 || nh <= 0) return null;
-
-    // clientWidth/clientHeight give untransformed layout size unaffected by zoom/drag transforms.
-    let bw = img.clientWidth;
-    let bh = img.clientHeight;
-    if (bw <= 1 || bh <= 1) {
-      const rawRect = img.getBoundingClientRect();
-      if (rawRect.width <= 1 || rawRect.height <= 1) return null;
-      const layout = recoverUntransformedRect(img, rawRect);
-      bw = layout.width;
-      bh = layout.height;
-    }
-    if (bw <= 1 || bh <= 1) return null;
-
-    const cs = window.getComputedStyle(img);
-    const { ix, iy, iw, ih } = computeObjectContentBox(img, bw, bh, cs);
-
-    const topPct = clamp(((iy + info.topFrac * ih) / bh) * 100, 0, 48);
-    const bottomPct = clamp(((bh - iy - ih + info.bottomFrac * ih) / bh) * 100, 0, 48);
-    const leftPct = clamp(((ix + info.leftFrac * iw) / bw) * 100, 0, 48);
-    const rightPct = clamp(((bw - ix - iw + info.rightFrac * iw) / bw) * 100, 0, 48);
-
-    const remainW = Math.max(0.05, 1 - (leftPct + rightPct) / 100);
-    const remainH = Math.max(0.05, 1 - (topPct + bottomPct) / 100);
-
-    let scaleX = 1;
-    let scaleY = 1;
-    if (fitMode === "original") {
-      scaleX = 1;
-      scaleY = 1;
-    } else if (isContinuous) {
-      const s = clamp(Math.min(1 / remainW, 1 / remainH), 1, 2.5);
-      scaleX = s;
-      scaleY = s;
-    } else if (fitMode === "width") {
-      const s = clamp(1 / remainW, 1, 2.5);
-      scaleX = s;
-      scaleY = s;
-    } else if (fitMode === "height") {
-      const clipCap = getHorizontalClipCap(img, bw, remainW);
-      const s = clamp(Math.min(1 / remainH, clipCap), 1, 2.5);
-      scaleX = s;
-      scaleY = s;
-    } else if (fitMode === "stretch") {
-      scaleX = clamp(1 / remainW, 1, 2.5);
-      scaleY = clamp(1 / remainH, 1, 2.5);
-    } else {
-      const s = clamp(Math.min(1 / remainW, 1 / remainH), 1, 2.5);
-      scaleX = s;
-      scaleY = s;
-    }
-
-    let txPx = ((rightPct - leftPct) / 200) * bw * scaleX;
-    let tyPx = ((bottomPct - topPct) / 200) * bh * scaleY;
-
-    if (!isContinuous) {
-      const contW = viewEl?.clientWidth || viewRect?.width || bw;
-      const contH = viewEl?.clientHeight || viewRect?.height || bh;
-      // Avoid pushing overflowing content into unreachable negative scroll coordinates.
-      if (fitMode === "width" && bh * remainH * scaleY > contH + 2) {
-        const cropTopPx = iy + info.topFrac * ih;
-        tyPx = (bh / 2) * (scaleY - 1) - scaleY * cropTopPx;
-      } else if (fitMode === "height" && bw * remainW * scaleX > contW + 2) {
-        const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
-        if (rtl) {
-          const cropRightPx = ix + (1 - info.rightFrac) * iw;
-          txPx = (bw / 2) * (scaleX + 1) - scaleX * cropRightPx;
-        } else {
-          const cropLeftPx = ix + info.leftFrac * iw;
-          txPx = (bw / 2) * (scaleX - 1) - scaleX * cropLeftPx;
-        }
-      }
-    }
-
-    return {
-      topPct,
-      bottomPct,
-      leftPct,
-      rightPct,
-      scaleX,
-      scaleY,
-      txPx,
-      tyPx,
-    };
-  }
-
-  function applyMetrics(img, clipCss, translateCss, scaleCss, sig) {
-    if (!img.hasAttribute("data-bmr-cropped")) {
-      img.setAttribute("data-bmr-cropped", "");
-    }
-    img.setAttribute("data-bmr-crop-sig", sig);
-    if (img.style.getPropertyValue("--bmr-crop-clip") !== clipCss) {
-      img.style.setProperty("--bmr-crop-clip", clipCss);
-    }
-    if (img.style.getPropertyValue("--bmr-crop-translate") !== translateCss) {
-      img.style.setProperty("--bmr-crop-translate", translateCss);
-    }
-    if (img.style.getPropertyValue("--bmr-crop-scale") !== scaleCss) {
-      img.style.setProperty("--bmr-crop-scale", scaleCss);
-    }
-    setCropHosts(img, true);
-    clearPending(img);
   }
 
   function getCropSig(img, info, extra = "") {
@@ -4970,7 +5003,10 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     const stripRightBorder = parseFloat(rightCs.borderLeftWidth) > 0 && parseFloat(rightCs.borderLeftWidth) <= 1.5;
 
     const applySide = (entry, side, txCss, stripBorder) => {
-      const txStr = `${txCss.toFixed(3)}px`;
+      const snappedTx = Math.round(txCss * 20) / 20;
+      const prevEntry = seamMarked.get(entry.el);
+      const txChanged = !prevEntry || Math.abs(prevEntry.txCss - snappedTx) >= 0.05;
+      const txStr = `${snappedTx.toFixed(2)}px`;
       if (entry.el.getAttribute("data-bmr-seam-side") !== side) {
         entry.el.setAttribute("data-bmr-seam-side", side);
       }
@@ -4979,10 +5015,12 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       } else {
         entry.el.removeAttribute("data-bmr-seam-strip-border");
       }
-      if (entry.el.style.getPropertyValue("--bmr-seam-tx") !== txStr) {
+      if (txChanged && entry.el.style.getPropertyValue("--bmr-seam-tx") !== txStr) {
         entry.el.style.setProperty("--bmr-seam-tx", txStr);
+        seamMarked.set(entry.el, { side, txCss: snappedTx });
+      } else if (!prevEntry) {
+        seamMarked.set(entry.el, { side, txCss: snappedTx });
       }
-      seamMarked.set(entry.el, { side, txCss });
     };
 
     applySide(left, "left", leftTxCss, stripLeftBorder);
@@ -5001,12 +5039,17 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     stage.setAttribute("data-bmr-crop-stage", "");
     stage.setAttribute("aria-hidden", "true");
 
+    const camera = document.createElement("div");
+    camera.setAttribute("data-bmr-root", "");
+    camera.setAttribute("data-bmr-crop-camera", "");
+    camera.setAttribute("aria-hidden", "true");
+
     const leftSlot = document.createElement("div");
     leftSlot.setAttribute("data-bmr-crop-slot", "left");
     leftSlot.style.zIndex = "1";
     const leftImg = document.createElement("img");
     leftImg.alt = "";
-    leftImg.decoding = "auto";
+    leftImg.decoding = "sync";
     leftImg.draggable = false;
     leftSlot.appendChild(leftImg);
 
@@ -5015,12 +5058,12 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     rightSlot.style.zIndex = "2";
     const rightImg = document.createElement("img");
     rightImg.alt = "";
-    rightImg.decoding = "auto";
+    rightImg.decoding = "sync";
     rightImg.draggable = false;
     rightSlot.appendChild(rightImg);
 
-    stage.appendChild(leftSlot);
-    stage.appendChild(rightSlot);
+    camera.appendChild(leftSlot);
+    camera.appendChild(rightSlot);
 
     const leftShadow = document.createElement("div");
     leftShadow.setAttribute("data-bmr-root", "");
@@ -5034,12 +5077,14 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     rightShadow.setAttribute("aria-hidden", "true");
     rightShadow.style.display = "none";
 
-    stage.appendChild(leftShadow);
-    stage.appendChild(rightShadow);
+    camera.appendChild(leftShadow);
+    camera.appendChild(rightShadow);
+    stage.appendChild(camera);
     view.appendChild(stage);
 
     entry = {
       stage,
+      camera,
       leftSlot,
       leftImg,
       rightSlot,
@@ -5053,6 +5098,21 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       sy: 1,
       originLeft: 0,
       originTop: 0,
+      stageLeft: 0,
+      stageTop: 0,
+      vpW: 1,
+      vpH: 1,
+      lastLeftCss: null,
+      lastTopCss: null,
+      camPageKey: "",
+      pendingSwapKey: "",
+      swapGen: 0,
+      camU: 0,
+      camV: 0,
+      tx: 0,
+      ty: 0,
+      xBounds: { min: 0, max: 0, overflow: 0 },
+      yBounds: { min: 0, max: 0, overflow: 0 },
       snapshotItems: null,
     };
     spreadStages.set(view, entry);
@@ -5083,31 +5143,105 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     }
   }
 
-  function computeOverflowAxisStart(liveMin, liveMax, liveSize, stageOrigin, stageSize, croppedSize) {
-    const liveCenter = (liveMin + liveMax) / 2;
-    if (croppedSize <= stageSize + 1) {
-      return liveCenter - stageOrigin - croppedSize / 2;
-    }
-    if (liveSize > stageSize + 2) {
-      const liveTravel = liveSize - stageSize;
-      const cropTravel = croppedSize - stageSize;
-      const offset = liveMin - stageOrigin;
-      if (offset >= 0) return offset;
-      const maxOffset = -liveTravel;
-      if (offset <= maxOffset) return -cropTravel + (offset - maxOffset);
-      return (offset / liveTravel) * cropTravel;
-    }
-    return liveCenter - stageOrigin - croppedSize / 2;
+  function makeDecodedStageImg(src) {
+    const im = document.createElement("img");
+    im.alt = "";
+    im.decoding = "sync";
+    im.draggable = false;
+    im.src = src;
+    return im;
   }
 
-  function updateSpreadStage(view, leftEntry, rightEntry, viewRect, fitMode) {
+  // Unified zero-encode wrapper-crop camera stage for BOTH single-page and spread views.
+  // Double-buffers image swaps via offscreen img.decode() + replaceChild so the previous page
+  // stays crisp on screen until the new GPU bitmap is ready (zero black flash or progressive slice).
+  function updateUnifiedStage(view, pageEntries, viewRect, fitMode, zoomFactor = 1, stageSigOverride = "") {
     const entry = ensureSpreadStage(view);
+    const pageKey = pageEntries.map((pe) => pe.src).join("|");
+    const isPageSwap = Boolean(pageKey !== entry.camPageKey && entry.camPageKey !== "");
+
+    if (isPageSwap) {
+      if (entry.pendingSwapKey === pageKey) {
+        return; // Decode already in flight for this pageKey.
+      }
+      entry.pendingSwapKey = pageKey;
+      const gen = (entry.swapGen || 0) + 1;
+      entry.swapGen = gen;
+
+      const preImgs = pageEntries.map((pe) => makeDecodedStageImg(pe.src));
+      let finished = false;
+      let timer = 0;
+      const commit = (timedOut = false) => {
+        if (finished) return;
+        finished = true;
+        if (timer) {
+          window.clearTimeout(timer);
+          timer = 0;
+        }
+        if (disposed || gen !== entry.swapGen || !view.isConnected || !entry.stage.isConnected) {
+          return;
+        }
+        entry.pendingSwapKey = "";
+        // Don't swap in an incomplete <img> if decode timed out before load finished.
+        if (timedOut && preImgs.some((im) => !im.complete || im.naturalWidth <= 0)) {
+          return;
+        }
+        // Atomically swap already-decoded <img> nodes into the slots (never mutate .src on a visible <img>).
+        entry.leftSlot.replaceChild(preImgs[0], entry.leftImg);
+        entry.leftImg = preImgs[0];
+        if (preImgs.length === 2) {
+          entry.rightSlot.replaceChild(preImgs[1], entry.rightImg);
+          entry.rightImg = preImgs[1];
+        }
+        entry.camPageKey = pageKey;
+        const freshRect = view.getBoundingClientRect();
+        const freshFit = detectFitMode(view, pageEntries[0].img, freshRect, false);
+        const freshZoom = typeof zoomFactorGetter === "function" ? zoomFactorGetter() : 1;
+        applyUnifiedStageLayout(view, entry, pageEntries, freshRect, freshFit, freshZoom, pageKey, true);
+        if (stageSigOverride) entry.sig = stageSigOverride;
+        notifySettled();
+      };
+      timer = window.setTimeout(() => commit(true), 1000);
+      Promise.all(
+        preImgs.map((im) =>
+          typeof im.decode === "function"
+            ? im.decode().catch(() => {})
+            : Promise.resolve()
+        )
+      ).then(() => commit(false));
+      return;
+    }
+
+    // Cancel any stale pending swap if we settled back on the current page.
+    if (entry.pendingSwapKey && entry.pendingSwapKey !== pageKey) {
+      entry.pendingSwapKey = "";
+      entry.swapGen = (entry.swapGen || 0) + 1;
+    }
+
+    const isInitialMount = entry.camPageKey === "";
+    if (isInitialMount) {
+      entry.camPageKey = pageKey;
+      const initLeft = makeDecodedStageImg(pageEntries[0].src);
+      entry.leftSlot.replaceChild(initLeft, entry.leftImg);
+      entry.leftImg = initLeft;
+      if (pageEntries.length === 2) {
+        const initRight = makeDecodedStageImg(pageEntries[1].src);
+        entry.rightSlot.replaceChild(initRight, entry.rightImg);
+        entry.rightImg = initRight;
+      }
+    }
+
+    applyUnifiedStageLayout(view, entry, pageEntries, viewRect, fitMode, zoomFactor, pageKey, isInitialMount);
+    if (stageSigOverride) entry.sig = stageSigOverride;
+  }
+
+  function applyUnifiedStageLayout(view, entry, pageEntries, viewRect, fitMode, zoomFactor, pageKey, resetCamera) {
     const dpr = window.devicePixelRatio || 1;
     const shellEl = view.closest(READER_ROOT_SELECTOR);
     const shellZoomVar = shellEl ? shellEl.style.getPropertyValue("--bmr-zoom-factor") : "";
-    const probeSig = `${Math.round(viewRect.left)}:${Math.round(viewRect.top)}:${Math.round(viewRect.width)}x${Math.round(viewRect.height)}:${Math.round(view.scrollLeft)}:${Math.round(view.scrollTop)}:${dpr}:${shellZoomVar}`;
+    const zoomProbeSig = `${dpr}:${shellZoomVar}`;
 
-    if (entry.probeSig !== probeSig) {
+    if (entry.probeSig !== zoomProbeSig || entry.lastLeftCss === null || entry.lastTopCss === null) {
       entry.stage.style.left = "0px";
       entry.stage.style.top = "0px";
       entry.stage.style.width = "100px";
@@ -5117,7 +5251,11 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       entry.sy = probeRect.height > 0 ? probeRect.height / 100 : 1;
       entry.originLeft = probeRect.left;
       entry.originTop = probeRect.top;
-      entry.probeSig = probeSig;
+      entry.probeSig = zoomProbeSig;
+    } else {
+      const stageRect = entry.stage.getBoundingClientRect();
+      entry.originLeft = stageRect.left - entry.lastLeftCss * (entry.sx || 1);
+      entry.originTop = stageRect.top - entry.lastTopCss * (entry.sy || 1);
     }
 
     const sx = entry.sx || 1;
@@ -5127,197 +5265,190 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     const stageCssW = Math.max(1, viewRect.width / sx);
     const stageCssH = Math.max(1, viewRect.height / sy);
 
-    entry.stage.style.left = `${(stageLeft - entry.originLeft) / sx}px`;
-    entry.stage.style.top = `${(stageTop - entry.originTop) / sy}px`;
+    const nextLeftCss = (stageLeft - entry.originLeft) / sx;
+    const nextTopCss = (stageTop - entry.originTop) / sy;
+    entry.stage.style.left = `${nextLeftCss}px`;
+    entry.stage.style.top = `${nextTopCss}px`;
     entry.stage.style.width = `${stageCssW}px`;
     entry.stage.style.height = `${stageCssH}px`;
+    entry.lastLeftCss = nextLeftCss;
+    entry.lastTopCss = nextTopCss;
+    entry.stageLeft = stageLeft;
+    entry.stageTop = stageTop;
+    entry.vpW = stageCssW;
+    entry.vpH = stageCssH;
 
-    const li = leftEntry.info.status === "ok" ? leftEntry.info : ZERO_INFO;
-    const ri = rightEntry.info.status === "ok" ? rightEntry.info : ZERO_INFO;
-    const nwL = leftEntry.img.naturalWidth;
-    const nhL = leftEntry.img.naturalHeight;
-    const nwR = rightEntry.img.naturalWidth;
-    const nhR = rightEntry.img.naturalHeight;
+    // Normalize cropped page dimensions for the unified camera stage.
+    const cropped = pageEntries.map((pe) => {
+      const inf = pe.info && pe.info.status === "ok" ? pe.info : ZERO_INFO;
+      const natW = pe.img.naturalWidth;
+      const natH = pe.img.naturalHeight;
+      const lPx = inf.leftFrac * natW;
+      const rPx = inf.rightFrac * natW;
+      const tPx = inf.topFrac * natH;
+      const bPx = inf.bottomFrac * natH;
+      const cropW = Math.max(1, natW - lPx - rPx);
+      const cropH = Math.max(1, natH - tPx - bPx);
+      return { src: pe.src, info: inf, natW, natH, lPx, rPx, tPx, bPx, cropW, cropH };
+    });
 
-    const remainWL = Math.max(0.05, 1 - li.leftFrac - li.rightFrac);
-    const remainHL = Math.max(0.05, 1 - li.topFrac - li.bottomFrac);
-    const remainWR = Math.max(0.05, 1 - ri.leftFrac - ri.rightFrac);
-    const remainHR = Math.max(0.05, 1 - ri.topFrac - ri.bottomFrac);
+    const targetH = Math.max(...cropped.map((c) => c.cropH));
+    const slotsData = cropped.map((c) => {
+      const norm = targetH / c.cropH;
+      return { ...c, baseW: c.cropW * norm, baseH: targetH, norm };
+    });
+    const contentW = slotsData.reduce((sum, sd) => sum + sd.baseW, 0);
+    const contentH = targetH;
 
-    const cropWL = nwL * remainWL;
-    const cropHL = nhL * remainHL;
-    const cropWR = nwR * remainWR;
-    const cropHR = nhR * remainHR;
-
-    const normWL = cropWL / cropHL;
-    const normWR = cropWR / cropHR;
-    const totalNormW = normWL + normWR;
-
-    // Derive live painted spread bounds & zoom/pan from the underlying images.
-    const liveMinX = (Math.min(leftEntry.paintedLeft, rightEntry.paintedLeft) - stageLeft) / sx;
-    const liveMaxX = (Math.max(leftEntry.paintedRight, rightEntry.paintedRight) - stageLeft) / sx;
-    const liveMinY = (Math.min(leftEntry.paintedTop, rightEntry.paintedTop) - stageTop) / sy;
-    const liveMaxY = (Math.max(leftEntry.paintedBottom, rightEntry.paintedBottom) - stageTop) / sy;
-    const liveCssW = (leftEntry.paintedW + rightEntry.paintedW) / sx;
-    const liveCssH = Math.max(leftEntry.paintedH, rightEntry.paintedH) / sy;
-
-    let fitWL;
-    let fitWR;
-    let leftSlotH;
-    let rightSlotH;
+    let baseScaleX = 1;
+    let baseScaleY = 1;
     if (fitMode === "width") {
-      const h = liveCssW / totalNormW;
-      fitWL = h * normWL;
-      fitWR = h * normWR;
-      leftSlotH = h;
-      rightSlotH = h;
+      baseScaleX = baseScaleY = stageCssW / contentW;
     } else if (fitMode === "height") {
-      const h = liveCssH;
-      fitWL = h * normWL;
-      fitWR = h * normWR;
-      leftSlotH = h;
-      rightSlotH = h;
-    } else if (fitMode === "original") {
-      const scaleL = leftEntry.paintedH / Math.max(1, sy * nhL);
-      const scaleR = rightEntry.paintedH / Math.max(1, sy * nhR);
-      fitWL = cropWL * scaleL;
-      fitWR = cropWR * scaleR;
-      leftSlotH = cropHL * scaleL;
-      rightSlotH = cropHR * scaleR;
+      baseScaleX = baseScaleY = stageCssH / contentH;
     } else if (fitMode === "stretch") {
-      fitWL = leftEntry.paintedW / sx;
-      fitWR = rightEntry.paintedW / sx;
-      leftSlotH = liveCssH;
-      rightSlotH = liveCssH;
+      baseScaleX = stageCssW / contentW;
+      baseScaleY = stageCssH / contentH;
+    } else if (fitMode === "original") {
+      // Exact 1:1 native pixels divided by sx/sy so CSS zoom never double-scales.
+      baseScaleX = 1 / sx;
+      baseScaleY = 1 / sy;
     } else {
-      const uncroppedNormW = nwL / nhL + nwR / nhR;
-      const baseUncroppedFitH = Math.min(stageCssH, stageCssW / uncroppedNormW);
-      const liveZoom = clamp(liveCssH / Math.max(1, baseUncroppedFitH), 0.1, 10);
-      const h = Math.min(stageCssH, stageCssW / totalNormW) * liveZoom;
-      fitWL = h * normWL;
-      fitWR = h * normWR;
-      leftSlotH = h;
-      rightSlotH = h;
+      const s = Math.min(stageCssW / contentW, stageCssH / contentH);
+      baseScaleX = baseScaleY = s;
     }
 
-    const fitH = Math.max(leftSlotH, rightSlotH);
-    const totalW = fitWL + fitWR;
-
-    // Snap outer edges and spine seam to effective device pixels.
+    const z = Number.isFinite(zoomFactor) && zoomFactor > 0.05 ? zoomFactor : 1;
+    const scaleX = baseScaleX * z;
+    const scaleY = baseScaleY * z;
     const effDprX = Math.max(0.25, dpr * sx);
     const effDprY = Math.max(0.25, dpr * sy);
-    const startX = computeOverflowAxisStart(liveMinX, liveMaxX, liveMaxX - liveMinX, 0, stageCssW, totalW);
-    const startY = computeOverflowAxisStart(liveMinY, liveMaxY, liveMaxY - liveMinY, 0, stageCssH, fitH);
 
-    const x0 = Math.round(startX * effDprX) / effDprX;
-    const seamX = Math.round((startX + fitWL) * effDprX) / effDprX;
-    const x2 = Math.round((startX + totalW) * effDprX) / effDprX;
-    const yL0 = Math.round((startY + (fitH - leftSlotH) / 2) * effDprY) / effDprY;
-    const yL1 = Math.round((startY + (fitH + leftSlotH) / 2) * effDprY) / effDprY;
-    const yR0 = Math.round((startY + (fitH - rightSlotH) / 2) * effDprY) / effDprY;
-    const yR1 = Math.round((startY + (fitH + rightSlotH) / 2) * effDprY) / effDprY;
-
-    const leftW = Math.max(1 / effDprX, seamX - x0);
-    const rightW = Math.max(1 / effDprX, x2 - seamX);
-    const slotHL = Math.max(1 / effDprY, yL1 - yL0);
-    const slotHR = Math.max(1 / effDprY, yR1 - yR0);
-    // Slight underlap on the left slot behind z-index:2 right slot hides fractional seams.
-    const overlap = Math.min(1, 0.5 / effDprX);
-    const leftDrawW = leftW + overlap;
-
-    const fullWL = leftDrawW / remainWL;
-    const fullHL = slotHL / remainHL;
-    const fullWR = rightW / remainWR;
-    const fullHR = slotHR / remainHR;
-
-    if (entry.leftImg.getAttribute("src") !== leftEntry.src) {
-      entry.leftImg.src = leftEntry.src;
+    // Build slot layout boxes snapped to device pixels.
+    let renW = 0;
+    let renH = 0;
+    const placedSlots = [];
+    for (let i = 0; i < slotsData.length; i += 1) {
+      const sd = slotsData[i];
+      const slotW = Math.max(1 / effDprX, Math.round(sd.baseW * scaleX * effDprX) / effDprX);
+      const slotH = Math.max(1 / effDprY, Math.round(sd.baseH * scaleY * effDprY) / effDprY);
+      const fullW = sd.natW * sd.norm * scaleX;
+      const fullH = sd.natH * sd.norm * scaleY;
+      const imgLeft = -sd.lPx * sd.norm * scaleX;
+      const imgTop = -sd.tPx * sd.norm * scaleY;
+      placedSlots.push({
+        sd,
+        visLeft: renW,
+        slotW,
+        slotH,
+        fullW,
+        fullH,
+        imgLeft,
+        imgTop,
+      });
+      renW += slotW;
+      renH = Math.max(renH, slotH);
     }
-    entry.leftSlot.style.left = `${x0}px`;
-    entry.leftSlot.style.top = `${yL0}px`;
-    entry.leftSlot.style.width = `${leftDrawW}px`;
-    entry.leftSlot.style.height = `${slotHL}px`;
-    entry.leftImg.style.left = `${-li.leftFrac * fullWL}px`;
-    entry.leftImg.style.top = `${-li.topFrac * fullHL}px`;
-    entry.leftImg.style.width = `${fullWL}px`;
-    entry.leftImg.style.height = `${fullHL}px`;
 
-    if (entry.rightImg.getAttribute("src") !== rightEntry.src) {
-      entry.rightImg.src = rightEntry.src;
-    }
-    entry.rightSlot.style.left = `${seamX}px`;
-    entry.rightSlot.style.top = `${yR0}px`;
-    entry.rightSlot.style.width = `${rightW}px`;
-    entry.rightSlot.style.height = `${slotHR}px`;
-    entry.rightImg.style.left = `${-ri.leftFrac * fullWR}px`;
-    entry.rightImg.style.top = `${-ri.topFrac * fullHR}px`;
-    entry.rightImg.style.width = `${fullWR}px`;
-    entry.rightImg.style.height = `${fullHR}px`;
+    // Apply left slot (always visible) and right slot (spread only).
+    const p0 = placedSlots[0];
+    const isSpreadView = placedSlots.length === 2;
+    const overlap = isSpreadView ? Math.min(1, 0.5 / effDprX) : 0;
+    entry.leftSlot.style.width = `${p0.slotW + overlap}px`;
+    entry.leftSlot.style.height = `${p0.slotH}px`;
+    entry.leftImg.style.left = `${p0.imgLeft}px`;
+    entry.leftImg.style.top = `${p0.imgTop}px`;
+    entry.leftImg.style.width = `${p0.fullW}px`;
+    entry.leftImg.style.height = `${p0.fullH}px`;
+    if (isSpreadView) {
+      entry.leftSlot.style.marginRight = `${-overlap}px`;
+      const p1 = placedSlots[1];
+      entry.rightSlot.style.display = "";
+      entry.rightSlot.style.width = `${p1.slotW}px`;
+      entry.rightSlot.style.height = `${p1.slotH}px`;
+      entry.rightImg.style.left = `${p1.imgLeft}px`;
+      entry.rightImg.style.top = `${p1.imgTop}px`;
+      entry.rightImg.style.width = `${p1.fullW}px`;
+      entry.rightImg.style.height = `${p1.fullH}px`;
 
-    const shadowOn = isSpreadShadowEnabled(view);
-    const shadowH = Math.min(slotHL, slotHR);
-    const shadowY0 = Math.max(yL0, yR0);
-    const shadowW = Math.min(16, leftW, rightW);
-    if (shadowOn && shadowW > 0.5 && shadowH > 0.5) {
-      entry.leftShadow.style.left = `${seamX - shadowW}px`;
-      entry.leftShadow.style.top = `${shadowY0}px`;
-      entry.leftShadow.style.width = `${shadowW}px`;
-      entry.leftShadow.style.height = `${shadowH}px`;
-      entry.leftShadow.style.display = "";
+      const shadowOn = isSpreadShadowEnabled(view);
+      const shadowW = Math.min(16, p0.slotW, p1.slotW);
+      if (shadowOn && shadowW > 0.5 && renH > 0.5) {
+        const seamX = p0.slotW;
+        entry.leftShadow.style.left = `${seamX - shadowW}px`;
+        entry.leftShadow.style.top = "0px";
+        entry.leftShadow.style.width = `${shadowW}px`;
+        entry.leftShadow.style.height = `${renH}px`;
+        entry.leftShadow.style.display = "";
 
-      entry.rightShadow.style.left = `${seamX}px`;
-      entry.rightShadow.style.top = `${shadowY0}px`;
-      entry.rightShadow.style.width = `${shadowW}px`;
-      entry.rightShadow.style.height = `${shadowH}px`;
-      entry.rightShadow.style.display = "";
+        entry.rightShadow.style.left = `${seamX}px`;
+        entry.rightShadow.style.top = "0px";
+        entry.rightShadow.style.width = `${shadowW}px`;
+        entry.rightShadow.style.height = `${renH}px`;
+        entry.rightShadow.style.display = "";
+      } else {
+        entry.leftShadow.style.display = "none";
+        entry.rightShadow.style.display = "none";
+      }
     } else {
+      entry.leftSlot.style.marginRight = "0px";
+      entry.rightSlot.style.display = "none";
       entry.leftShadow.style.display = "none";
       entry.rightShadow.style.display = "none";
     }
 
+    // Compute exact camera bounds (fits = dead centered; overflows = 100% reachable both edges).
+    const xBounds = computeAxisBounds(stageCssW, renW);
+    const yBounds = computeAxisBounds(stageCssH, renH);
+    entry.xBounds = xBounds;
+    entry.yBounds = yBounds;
+
+    const rtl = resolvePanRtl(getBridgeDirection() ?? detectRtlFromDom() ?? false);
+    if (resetCamera) {
+      cancelCamAnim();
+      entry.camPageKey = pageKey;
+      const initUv = getInitialCameraUv(rtl, lastCamTurnDir === "backward");
+      entry.camU = initUv.u;
+      entry.camV = initUv.v;
+    }
+    const pos = uvToCamera(entry.camU, entry.camV, xBounds, yBounds, rtl);
+    entry.tx = pos.tx;
+    entry.ty = pos.ty;
+
     syncStageTint(entry);
 
-    entry.snapshotItems = [
-      {
-        src: leftEntry.src,
-        left: stageLeft + (x0 - li.leftFrac * fullWL) * sx,
-        top: stageTop + (yL0 - li.topFrac * fullHL) * sy,
-        width: fullWL * sx,
-        height: fullHL * sy,
+    entry.snapshotItems = placedSlots.map((p) => {
+      const sd = p.sd;
+      const baseVisLeft = p.visLeft;
+      const baseVisTop = 0;
+      const baseLeft = p.visLeft + p.imgLeft;
+      const baseTop = p.imgTop;
+      return {
+        src: sd.src,
+        _baseLeft: baseLeft,
+        _baseTop: baseTop,
+        _baseVisLeft: baseVisLeft,
+        _baseVisTop: baseVisTop,
+        left: stageLeft + (entry.tx + baseLeft) * sx,
+        top: stageTop + (entry.ty + baseTop) * sy,
+        width: p.fullW * sx,
+        height: p.fullH * sy,
         visibleRect: {
-          left: stageLeft + x0 * sx,
-          top: stageTop + yL0 * sy,
-          width: leftDrawW * sx,
-          height: slotHL * sy,
+          left: stageLeft + (entry.tx + baseVisLeft) * sx,
+          top: stageTop + entry.ty * sy,
+          width: p.slotW * sx,
+          height: p.slotH * sy,
         },
         objectFit: "fill",
         objectPosition: "50% 50%",
         borderRadius: "0px",
         boxShadow: "none",
-        clipPath: `inset(${(li.topFrac * 100).toFixed(4)}% ${(li.rightFrac * 100).toFixed(4)}% ${(li.bottomFrac * 100).toFixed(4)}% ${(li.leftFrac * 100).toFixed(4)}%)`,
+        clipPath: `inset(${(sd.info.topFrac * 100).toFixed(4)}% ${(sd.info.rightFrac * 100).toFixed(4)}% ${(sd.info.bottomFrac * 100).toFixed(4)}% ${(sd.info.leftFrac * 100).toFixed(4)}%)`,
         transform: "none",
-      },
-      {
-        src: rightEntry.src,
-        left: stageLeft + (seamX - ri.leftFrac * fullWR) * sx,
-        top: stageTop + (yR0 - ri.topFrac * fullHR) * sy,
-        width: fullWR * sx,
-        height: fullHR * sy,
-        visibleRect: {
-          left: stageLeft + seamX * sx,
-          top: stageTop + yR0 * sy,
-          width: rightW * sx,
-          height: slotHR * sy,
-        },
-        objectFit: "fill",
-        objectPosition: "50% 50%",
-        borderRadius: "0px",
-        boxShadow: "none",
-        clipPath: `inset(${(ri.topFrac * 100).toFixed(4)}% ${(ri.rightFrac * 100).toFixed(4)}% ${(ri.bottomFrac * 100).toFixed(4)}% ${(ri.leftFrac * 100).toFixed(4)}%)`,
-        transform: "none",
-      },
-    ];
+      };
+    });
 
+    applyCameraTransform(entry);
     ensureSpreadStyleObserver(view);
 
     if (entry.stage.style.visibility) {
@@ -5329,6 +5460,10 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   }
 
   function apply() {
+    if (resizeRaf) {
+      window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
     syncSessionCache();
     const enabled = settingsStore.get().cropBorders;
     const views = document.querySelectorAll(`${PAGED_VIEW_SELECTOR}, [data-slot="continuous-view"]`);
@@ -5346,8 +5481,30 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       const imgs = getVisiblePagedImages(view);
       const isSpread = isPaged && imgs.length === 2;
 
-      if (!enabled) {
+      if (imgs.length > 0) {
+        const pendingEmptyTimer = emptyImgsTimers.get(view);
+        if (pendingEmptyTimer) {
+          window.clearTimeout(pendingEmptyTimer);
+          emptyImgsTimers.delete(view);
+        }
+      }
+
+      // Never cover chapter-end dialogs, error cards, or interactive overlays inside paged-view.
+      if (isPaged && hasPagedViewEndOverlay(view)) {
         clearSpreadStage(view);
+        clearViewCropClip(view);
+        clearSeamMarks(view);
+        for (const img of imgs) {
+          clearPending(img);
+          clearImg(img);
+        }
+        continue;
+      }
+
+      // Crop borders is disabled for continuous / webtoon views.
+      if (!enabled || !isPaged) {
+        clearSpreadStage(view);
+        if (isPaged) clearViewCropClip(view);
         for (const img of imgs) {
           clearPending(img);
           clearImg(img);
@@ -5362,6 +5519,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
 
       // Wait for both spread pages before rendering into the clipped stage.
       if (isSpread) {
+        clearViewCropClip(view);
         for (const img of imgs) {
           if (img.hasAttribute("data-bmr-cropped")) clearImg(img);
         }
@@ -5372,8 +5530,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
           return Boolean(si.src && !si.swapping && img.complete && img.naturalWidth > 0);
         });
         if (!allReady) {
-          // Hide (don't destroy) stage to avoid DOM churn and childList observer cascades.
-          hideSpreadStage(view);
+          // Keep the outgoing stage visible while the incoming page downloads to prevent black flashes.
           clearSeamMarks(view);
           for (let i = 0; i < imgs.length; i += 1) {
             const img = imgs[i];
@@ -5387,7 +5544,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
 
         const allDecoded = imgs.every((img, idx) => ensureReadyForAnalysis(img, srcInfos[idx].src));
         if (!allDecoded) {
-          hideSpreadStage(view);
+          // Keep the outgoing stage visible while decoding/analyzing to prevent black flashes.
           clearSeamMarks(view);
           for (let i = 0; i < imgs.length; i += 1) {
             watchImgLoad(imgs[i]);
@@ -5447,13 +5604,14 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
         clearSeamMarks(view);
 
         const fitMode = detectFitMode(view, leftEntry.img, viewRect, false);
+        const zoomFactor = typeof zoomFactorGetter === "function" ? zoomFactorGetter() : 1;
         const dpr = window.devicePixelRatio || 1;
         const stageSig = [
           getCropSig(leftEntry.img, leftEntry.info),
           getCropSig(rightEntry.img, rightEntry.info),
           `${Math.round(viewRect.left)}:${Math.round(viewRect.top)}:${Math.round(viewRect.width)}x${Math.round(viewRect.height)}`,
-          `live:${Math.round(leftEntry.paintedLeft)}:${Math.round(leftEntry.paintedTop)}:${Math.round(leftEntry.paintedW)}x${Math.round(leftEntry.paintedH)}|${Math.round(rightEntry.paintedLeft)}:${Math.round(rightEntry.paintedTop)}:${Math.round(rightEntry.paintedW)}x${Math.round(rightEntry.paintedH)}`,
           `fit:${fitMode}`,
+          `z:${zoomFactor.toFixed(4)}`,
           `dpr:${dpr}`,
           `inv:${settingsStore.get().invertDoublePages ? 1 : 0}`,
           `sh:${isSpreadShadowEnabled(view) ? 1 : 0}`,
@@ -5471,75 +5629,101 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
           continue;
         }
 
-        updateSpreadStage(view, leftEntry, rightEntry, viewRect, fitMode);
-        const updated = spreadStages.get(view);
-        if (updated) updated.sig = stageSig;
+        updateUnifiedStage(view, [leftEntry, rightEntry], viewRect, fitMode, zoomFactor, stageSig);
         for (const e of measured) clearPending(e.img);
         continue;
       }
 
-      // Single-page / continuous mode: tear down any spread stage and apply direct CSS crop.
+      // Single-page mode: route cropped pages through the unified wrapper-crop camera stage.
       if (isPaged) {
-        clearSpreadStage(view);
         clearSeamMarks(view);
-      }
+        clearViewCropClip(view);
+        if (imgs.length === 0) {
+          // Keep the outgoing stage briefly across transient React unmounts to avoid black flashes,
+          // but clear it if no image returns (e.g., end-of-chapter screen with no recognizable button).
+          if (spreadStages.has(view) && !emptyImgsTimers.has(view)) {
+            const tid = window.setTimeout(() => {
+              emptyImgsTimers.delete(view);
+              if (disposed || !view.isConnected) return;
+              if (getVisiblePagedImages(view).length === 0) {
+                clearSpreadStage(view);
+                clearViewCropClip(view);
+                clearSeamMarks(view);
+              }
+            }, 350);
+            emptyImgsTimers.set(view, tid);
+          }
+          continue;
+        }
+        // When dual-page split owns this wide page, its split stage handles cropping directly.
+        if (view.hasAttribute("data-bmr-split-active")) {
+          clearSpreadStage(view);
+          for (const img of imgs) {
+            clearPending(img);
+            clearImg(img);
+          }
+          continue;
+        }
 
-      const viewRect = view.getBoundingClientRect();
-      const isContinuous = !isPaged;
-      for (const img of imgs) {
+        const img = imgs[0];
         watchImgLoad(img);
         const si = resolveImgSrc(img);
         const src = si.src;
-        if (!src) continue;
+        if (!src) {
+          // Keep the outgoing stage visible while src is transiently empty.
+          continue;
+        }
         if (si.swapping || !img.complete || img.naturalWidth <= 0) {
           if (si.swapping) decodedOk.delete(img);
-          // Only suppress visibility on paged-view when crop is enabled & src changed.
-          if (isPaged && (si.swapping || !img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`))) {
-            markPending(img);
-          } else if (si.swapping) {
-            clearImg(img);
-          }
+          // Keep outgoing stage visible while downloading to avoid black flashes.
+          markPending(img);
           continue;
         }
         if (!ensureReadyForAnalysis(img, src)) {
-          if (isPaged && !img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`)) {
-            markPending(img);
-          } else if (!img.getAttribute("data-bmr-crop-sig")?.startsWith(`${src}|`)) {
-            clearImg(img);
-          }
+          // Keep outgoing stage visible while decoding/analyzing to avoid black flashes.
+          markPending(img);
           continue;
         }
         const info = analyzeImage(img, src);
-        if (!info || info.status !== "ok") {
+        const zoomFactor = typeof zoomFactorGetter === "function" ? zoomFactorGetter() : 1;
+        // Keep native page intact when there is nothing to crop and no custom zoom.
+        if ((!info || info.status !== "ok") && zoomFactor <= 1.001) {
+          clearSpreadStage(view);
           clearImg(img);
           clearPending(img);
           continue;
         }
-        const fitMode = detectFitMode(view, img, viewRect, isContinuous);
-        const sig = getCropSig(
-          img,
-          info,
-          `single:${fitMode}:${Math.round(viewRect.width)}x${Math.round(viewRect.height)}:${img.clientWidth}x${img.clientHeight}`
-        );
-        if (img.getAttribute("data-bmr-crop-sig") === sig && img.hasAttribute("data-bmr-cropped")) {
+
+        const viewRect = view.getBoundingClientRect();
+        if (viewRect.width <= 1 || viewRect.height <= 1) continue;
+
+        clearImg(img);
+        const safeInfo = info && info.status === "ok" ? info : ZERO_INFO;
+        const fitMode = detectFitMode(view, img, viewRect, false);
+        const dpr = window.devicePixelRatio || 1;
+        const stageSig = [
+          getCropSig(img, safeInfo),
+          `${Math.round(viewRect.left)}:${Math.round(viewRect.top)}:${Math.round(viewRect.width)}x${Math.round(viewRect.height)}`,
+          `fit:${fitMode}`,
+          `z:${zoomFactor.toFixed(4)}`,
+          `dpr:${dpr}`,
+          `tint:${filters && typeof filters.layerCoversStages === "function" && !filters.layerCoversStages() ? 1 : 0}`,
+        ].join("||");
+
+        const existing = spreadStages.get(view);
+        if (
+          existing &&
+          existing.sig === stageSig &&
+          existing.stage.isConnected &&
+          view.hasAttribute("data-bmr-spread-crop-active")
+        ) {
           clearPending(img);
           continue;
         }
-        const m = computeBoxMetrics(img, info, view, viewRect, fitMode, isContinuous);
-        if (!m) {
-          continue;
-        }
-        const scaleCss =
-          Math.abs(m.scaleX - m.scaleY) < 0.0005
-            ? m.scaleX.toFixed(4)
-            : `${m.scaleX.toFixed(4)} ${m.scaleY.toFixed(4)}`;
-        applyMetrics(
-          img,
-          `inset(${m.topPct.toFixed(3)}% ${m.rightPct.toFixed(3)}% ${m.bottomPct.toFixed(3)}% ${m.leftPct.toFixed(3)}%)`,
-          `${m.txPx.toFixed(3)}px ${m.tyPx.toFixed(3)}px`,
-          scaleCss,
-          sig
-        );
+
+        updateUnifiedStage(view, [{ img, src, info: safeInfo }], viewRect, fitMode, zoomFactor, stageSig);
+        clearPending(img);
+        continue;
       }
     }
   }
@@ -5550,9 +5734,16 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     if (imgs.length === 0) return false;
     for (const img of imgs) {
       const si = resolveImgSrc(img);
-      if (si.swapping || !img.complete || img.naturalWidth <= 0) return false;
+      if (si.swapping) return false;
+      if (!img.complete) return false;
+      if (img.naturalWidth <= 0) {
+        if (erroredImgs.get(img) === (si.src || "__err__")) continue;
+        return false;
+      }
       if (si.src && !cache.has(si.src)) return false;
     }
+    const entry = spreadStages.get(viewEl);
+    if (entry && entry.pendingSwapKey) return false;
     return true;
   }
 
@@ -5564,7 +5755,7 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
       !entry.stage.isConnected ||
       !viewEl.hasAttribute("data-bmr-spread-crop-active") ||
       !Array.isArray(entry.snapshotItems) ||
-      entry.snapshotItems.length !== 2
+      entry.snapshotItems.length === 0
     ) {
       return null;
     }
@@ -5590,6 +5781,12 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
     for (const host of document.querySelectorAll("[data-bmr-crop-host]")) {
       host.removeAttribute("data-bmr-crop-host");
     }
+    for (const node of document.querySelectorAll("[data-bmr-crop-unclip]")) {
+      node.removeAttribute("data-bmr-crop-unclip");
+    }
+    for (const v of document.querySelectorAll("[data-bmr-crop-clip-x], [data-bmr-crop-clip-y]")) {
+      clearViewCropClip(v);
+    }
     clearSeamMarks();
   }
 
@@ -5598,8 +5795,14 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
         if (settingsStore.get().cropBorders) scheduleApply();
       })
     : () => {};
-  const onBridgeContext = () => {
+  const onBridgeContext = (event) => {
     syncSessionCache();
+    const ctx = event?.detail || getReaderBridge()?.context;
+    const idx = typeof ctx?.pageIndex === "number" ? ctx.pageIndex : null;
+    if (idx !== null && lastCamPageIdx !== null && idx !== lastCamPageIdx) {
+      lastCamTurnDir = idx > lastCamPageIdx ? "forward" : "backward";
+    }
+    if (idx !== null) lastCamPageIdx = idx;
     if (settingsStore.get().cropBorders) {
       apply();
     }
@@ -5607,24 +5810,52 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
   const onBridgePages = () => {
     syncSessionCache();
   };
-  const onScroll = () => {
-    if (settingsStore.get().cropBorders && spreadStages.size > 0) {
-      scheduleApply();
+  const onScroll = (event) => {
+    if (!settingsStore.get().cropBorders || spreadStages.size === 0) return;
+    const target = event?.target;
+    if (target instanceof Element && target.closest("[data-bmr-root], [data-bmr-chapters-panel]")) {
+      return;
     }
+    if (target instanceof Node) {
+      let relevant = false;
+      for (const v of spreadStages.keys()) {
+        if (v.isConnected && (v === target || target.contains(v) || v.contains(target))) {
+          relevant = true;
+          break;
+        }
+      }
+      if (!relevant) return;
+    }
+    scheduleApply();
   };
-  window.addEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
   window.addEventListener(BRIDGE_PAGES_EVENT, onBridgePages);
   window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
   function destroy() {
+    disposed = true;
+    cancelCamAnim();
+    endCamDrag();
+    preloaderCheck = null;
+    settledListener = null;
+    zoomFactorGetter = null;
     unsubFit();
-    window.removeEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
+    window.removeEventListener("pointerdown", onCamPointerDown, true);
+    window.removeEventListener("mousedown", onCamMouseDown, true);
+    window.removeEventListener("pointermove", onCamPointerMove, true);
+    window.removeEventListener("pointerup", onCamPointerEnd, true);
+    window.removeEventListener("pointercancel", onCamPointerEnd, true);
+    window.removeEventListener("lostpointercapture", onCamPointerEnd, true);
+    window.removeEventListener("click", onCamClickCapture, true);
     window.removeEventListener(BRIDGE_PAGES_EVENT, onBridgePages);
     window.removeEventListener("scroll", onScroll, true);
     if (resizeRaf) {
       window.cancelAnimationFrame(resizeRaf);
       resizeRaf = 0;
     }
+    for (const tid of emptyImgsTimers.values()) {
+      window.clearTimeout(tid);
+    }
+    emptyImgsTimers.clear();
     for (const obs of spreadStyleObservers.values()) {
       obs.disconnect();
     }
@@ -5638,11 +5869,33 @@ function createCropBordersController(settingsStore, filters = null, fitTracker =
 
   return {
     apply,
+    scheduleApply,
+    onBridgeContext,
     clearAll,
     destroy,
     isViewReady,
     getSpreadSnapshotItems,
+    setPreloaderCheck(fn) {
+      preloaderCheck = typeof fn === "function" ? fn : null;
+    },
+    setSettledListener(fn) {
+      settledListener = typeof fn === "function" ? fn : null;
+    },
+    setZoomFactorGetter(fn) {
+      zoomFactorGetter = typeof fn === "function" ? fn : null;
+    },
+    hasActiveCamera: () => Boolean(getActiveCameraEntry()),
+    tryStepCamera,
+    noteCamTurnIntent(isForward) {
+      lastCamTurnDir = isForward ? "forward" : "backward";
+    },
     hasCache: (src) => Boolean(src && cache.has(src)),
+    getCropInfo: (img, src) => {
+      if (!settingsStore.get().cropBorders || !img || !src) return ZERO_INFO;
+      if (cache.has(src)) return cacheGet(src) || ZERO_INFO;
+      if (!img.complete || img.naturalWidth < 16) return ZERO_INFO;
+      return analyzeImage(img, src) || ZERO_INFO;
+    },
     preAnalyze: (img, src) => {
       if (!img || !img.complete || img.naturalWidth < 16) return null;
       return analyzeImage(img, src);
@@ -5674,9 +5927,11 @@ function createPagePreloader(settingsStore, cropBorders) {
 
   const decodedPool = new Map(); // url -> HTMLImageElement
   const inflight = new Map(); // url -> { im, aborted }
-  const failedUrls = new Set();
+  const failedUrls = new Map(); // url -> { count, retryAt }
   const idleCropQueue = new Set();
   const watchedActiveImgs = new WeakSet();
+  let cachedPagesRef = null;
+  let cachedValidUrls = [];
   let desiredUrls = [];
   let lastDesiredKey = "";
   let idlePauseUntil = 0;
@@ -5768,7 +6023,8 @@ function createPagePreloader(settingsStore, cropBorders) {
       idleCropQueue.clear();
       return;
     }
-    const waitMs = idlePauseUntil - Date.now();
+    const hint = getActiveImgHint();
+    const waitMs = hint.activeLoading ? 250 : idlePauseUntil - Date.now();
     if (waitMs > 0) {
       if (!idleDelayTimer) {
         idleDelayTimer = window.setTimeout(() => {
@@ -5868,6 +6124,7 @@ function createPagePreloader(settingsStore, cropBorders) {
     const onReady = () => {
       if (inflight.get(url) === entry) inflight.delete(url);
       if (entry.aborted || disposed) return;
+      failedUrls.delete(url);
       decodedPool.set(url, im);
       trimPool();
       enqueueIdleCrop(url);
@@ -5877,7 +6134,8 @@ function createPagePreloader(settingsStore, cropBorders) {
     const onFail = () => {
       if (inflight.get(url) === entry) inflight.delete(url);
       if (entry.aborted || disposed) return;
-      failedUrls.add(url);
+      const prev = failedUrls.get(url);
+      failedUrls.set(url, { count: (prev ? prev.count : 0) + 1, retryAt: Date.now() + 15000 });
       pumpQueue();
     };
 
@@ -5903,6 +6161,10 @@ function createPagePreloader(settingsStore, cropBorders) {
 
   function pumpQueue() {
     if (disposed) return;
+    if (isReaderContinuousMode()) {
+      abortAllInflight();
+      return;
+    }
     const hint = getActiveImgHint();
     const activeAbsSet = new Set(hint.currentSrcs.map(resolveAbsoluteUrl));
     // Cancel stale off-window downloads so rapid clicks don't starve the live page.
@@ -5910,6 +6172,7 @@ function createPagePreloader(settingsStore, cropBorders) {
     // Let the currently visible page finish downloading before starting new preloads.
     if (hint.activeLoading) return;
     if (inflight.size >= MAX_CONCURRENT) return;
+    const now = Date.now();
     for (const url of desiredUrls) {
       if (inflight.size >= MAX_CONCURRENT) break;
       if (decodedPool.has(url)) {
@@ -5920,21 +6183,28 @@ function createPagePreloader(settingsStore, cropBorders) {
         enqueueIdleCrop(url);
         continue;
       }
-      if (inflight.has(url) || failedUrls.has(url)) continue;
+      if (inflight.has(url)) continue;
+      const fail = failedUrls.get(url);
+      if (fail && (fail.count >= 2 || now < fail.retryAt)) continue;
       preloadOne(url, hint);
     }
   }
 
   function collectCandidateUrls() {
+    if (isReaderContinuousMode()) return [];
     const bridge = getReaderBridge();
     const pages = Array.isArray(bridge?.pages) ? bridge.pages : null;
     if (!pages || pages.length === 0) return [];
 
-    const validUrls = [];
-    for (let i = 0; i < pages.length; i += 1) {
-      const p = pages[i];
-      validUrls.push(p && typeof p.url === "string" ? resolveAbsoluteUrl(p.url) : "");
+    if (pages !== cachedPagesRef) {
+      cachedPagesRef = pages;
+      cachedValidUrls = new Array(pages.length);
+      for (let i = 0; i < pages.length; i += 1) {
+        const p = pages[i];
+        cachedValidUrls[i] = p && typeof p.url === "string" ? resolveAbsoluteUrl(p.url) : "";
+      }
     }
+    const validUrls = cachedValidUrls;
     if (!validUrls.some(Boolean)) return [];
 
     const hint = getActiveImgHint();
@@ -5982,6 +6252,8 @@ function createPagePreloader(settingsStore, cropBorders) {
       decodedPool.clear();
       failedUrls.clear();
       idleCropQueue.clear();
+      cachedPagesRef = null;
+      cachedValidUrls = [];
       desiredUrls = [];
       lastDesiredKey = "";
     }
@@ -5996,7 +6268,6 @@ function createPagePreloader(settingsStore, cropBorders) {
   }
 
   const onPages = () => refresh();
-  const onContext = () => refresh();
   const unsubSettings = settingsStore.subscribe(() => {
     if (settingsStore.get().cropBorders) {
       for (const url of desiredUrls) {
@@ -6004,14 +6275,15 @@ function createPagePreloader(settingsStore, cropBorders) {
       }
     } else {
       idleCropQueue.clear();
+      cancelPendingIdle();
     }
   });
 
   window.addEventListener(BRIDGE_PAGES_EVENT, onPages);
-  window.addEventListener(BRIDGE_CONTEXT_EVENT, onContext);
 
   return {
     refresh,
+    onBridgeContext: refresh,
     isDecoded(rawUrl) {
       if (!rawUrl) return false;
       const abs = resolveAbsoluteUrl(rawUrl);
@@ -6023,6 +6295,8 @@ function createPagePreloader(settingsStore, cropBorders) {
       decodedPool.clear();
       failedUrls.clear();
       idleCropQueue.clear();
+      cachedPagesRef = null;
+      cachedValidUrls = [];
       desiredUrls = [];
       lastDesiredKey = "";
       lastSessionKey = "";
@@ -6032,12 +6306,777 @@ function createPagePreloader(settingsStore, cropBorders) {
     destroy() {
       disposed = true;
       window.removeEventListener(BRIDGE_PAGES_EVENT, onPages);
-      window.removeEventListener(BRIDGE_CONTEXT_EVENT, onContext);
       unsubSettings();
       abortAllInflight();
       cancelPendingIdle();
       decodedPool.clear();
+      failedUrls.clear();
       idleCropQueue.clear();
+      cachedPagesRef = null;
+      cachedValidUrls = [];
+    },
+  };
+}
+
+// ── Split Wide / Double Pages (Mihon dualPageSplit parity) ──────────────────
+function createDualPageSplitController(settingsStore, cropBorders, filters, fitTracker) {
+  const ZERO_INFO = { status: "none", topFrac: 0, rightFrac: 0, bottomFrac: 0, leftFrac: 0 };
+  const stages = new Map(); // viewEl -> { stage, slot, imgEl, tintEl, sig, snapshotItem }
+  const pendingTimers = new WeakMap(); // img -> timeoutId
+  const watchedLoadImgs = new WeakSet();
+  let activeSrc = "";
+  let activeSide = "";
+  let activeHalf = 0; // 0 = first reading-order half, 1 = second reading-order half
+  let lastTurnDir = "forward"; // "forward" | "backward"
+  let lastPageIndex = null;
+  let lastSeenPageNum = null;
+  let enteredAwaitingBridge = false;
+  let enteredAt = 0;
+  let userSteppedCurrent = false;
+  let settledListener = null;
+  let halfStepListener = null;
+  let pillEl = null;
+  let resizeRaf = 0;
+  let disposed = false;
+
+  function notifySettled() {
+    if (disposed || typeof settledListener !== "function") return;
+    try {
+      settledListener();
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+
+  function clearPending(img) {
+    const t = pendingTimers.get(img);
+    if (t) {
+      window.clearTimeout(t);
+      pendingTimers.delete(img);
+    }
+    if (img.hasAttribute("data-bmr-split-pending")) {
+      img.removeAttribute("data-bmr-split-pending");
+    }
+  }
+
+  function markPending(img, maxWaitMs = 1200) {
+    if (!img) return;
+    if (img.hasAttribute("data-bmr-split-pending")) return;
+    img.setAttribute("data-bmr-split-pending", "");
+    const existing = pendingTimers.get(img);
+    if (existing) window.clearTimeout(existing);
+    const tid = window.setTimeout(() => {
+      pendingTimers.delete(img);
+      img.removeAttribute("data-bmr-split-pending");
+    }, maxWaitMs);
+    pendingTimers.set(img, tid);
+  }
+
+  function watchImgLoad(img) {
+    if (!img || watchedLoadImgs.has(img)) return;
+    watchedLoadImgs.add(img);
+    img.addEventListener("load", () => {
+      if (disposed) return;
+      apply();
+      if (cropBorders && settingsStore.get().cropBorders) cropBorders.apply();
+      notifySettled();
+    });
+    img.addEventListener("error", () => {
+      if (disposed) return;
+      clearPending(img);
+      notifySettled();
+    });
+  }
+
+  function ensurePill() {
+    if (pillEl && pillEl.isConnected) return pillEl;
+    const el = document.createElement("div");
+    el.setAttribute("data-bmr-root", "");
+    el.setAttribute("data-bmr-split-pill", "");
+    el.setAttribute("aria-hidden", "true");
+    document.body.appendChild(el);
+    pillEl = el;
+    return el;
+  }
+
+  function hidePill() {
+    if (pillEl) {
+      pillEl.remove();
+      pillEl = null;
+    }
+  }
+
+  function resolveImgSrc(img) {
+    if (!img) return { src: "", swapping: false };
+    const rawAttr = (img.getAttribute("src") || "").trim();
+    let attrSrc = rawAttr;
+    if (rawAttr && !rawAttr.startsWith("data:") && !rawAttr.startsWith("blob:")) {
+      try {
+        attrSrc = new URL(rawAttr, window.location.href).href;
+      } catch {
+        attrSrc = rawAttr;
+      }
+    }
+    const curSrc = img.currentSrc || "";
+    const hasSrcset = img.hasAttribute("srcset");
+    const swapping = Boolean(attrSrc && curSrc && !hasSrcset && attrSrc !== curSrc);
+    return { src: swapping ? attrSrc : curSrc || attrSrc, swapping };
+  }
+
+  function clearStage(viewEl) {
+    const entry = stages.get(viewEl);
+    if (entry) {
+      if (entry.stage && entry.stage.parentElement) entry.stage.remove();
+      stages.delete(viewEl);
+    }
+    if (viewEl) {
+      if (viewEl.hasAttribute("data-bmr-split-active")) {
+        viewEl.removeAttribute("data-bmr-split-active");
+      }
+      for (const stale of viewEl.querySelectorAll("[data-bmr-split-stage]")) {
+        stale.remove();
+      }
+    }
+  }
+
+  function ensureStage(viewEl) {
+    let entry = stages.get(viewEl);
+    if (entry && entry.stage.isConnected && entry.stage.parentElement === viewEl) return entry;
+    clearStage(viewEl);
+
+    const stage = document.createElement("div");
+    stage.setAttribute("data-bmr-root", "");
+    stage.setAttribute("data-bmr-split-stage", "");
+    stage.setAttribute("aria-hidden", "true");
+
+    const slot = document.createElement("div");
+    slot.setAttribute("data-bmr-split-slot", "");
+    const imgEl = document.createElement("img");
+    imgEl.alt = "";
+    imgEl.decoding = "auto";
+    imgEl.draggable = false;
+    slot.appendChild(imgEl);
+    stage.appendChild(slot);
+    viewEl.appendChild(stage);
+
+    entry = { stage, slot, imgEl, tintEl: null, sig: "", snapshotItem: null };
+    stages.set(viewEl, entry);
+    return entry;
+  }
+
+  function syncStageTint(entry) {
+    const needTint = Boolean(filters && typeof filters.layerCoversStages === "function" && !filters.layerCoversStages());
+    if (needTint) {
+      if (!entry.tintEl || !entry.tintEl.isConnected) {
+        const tint = document.createElement("div");
+        tint.setAttribute("data-bmr-root", "");
+        tint.setAttribute("data-bmr-stage-color-layer", "");
+        tint.setAttribute("aria-hidden", "true");
+        entry.stage.appendChild(tint);
+        entry.tintEl = tint;
+      }
+    } else if (entry.tintEl) {
+      entry.tintEl.remove();
+      entry.tintEl = null;
+    }
+  }
+
+  function resolveHalfSide(half, rtl, invert) {
+    // Matches Mihon PageImageProcessing.kt splitInHalf verbatim.
+    let side = half === 0 ? (rtl ? "right" : "left") : rtl ? "left" : "right";
+    if (invert) side = side === "right" ? "left" : "right";
+    return side;
+  }
+
+  function renderStage(view, img, src, viewRect) {
+    const s = settingsStore.get();
+    const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
+    const invert = Boolean(s.invertDoublePages);
+    const side = resolveHalfSide(activeHalf, rtl, invert);
+    const fitMode = fitTracker
+      ? fitTracker.detect(view, img, viewRect, false, Boolean(img.closest("[data-bmr-zoom-target]")))
+      : "page";
+    const info =
+      s.cropBorders && cropBorders && typeof cropBorders.getCropInfo === "function"
+        ? cropBorders.getCropInfo(img, src) || ZERO_INFO
+        : ZERO_INFO;
+
+    const li = info.status === "ok" ? info : ZERO_INFO;
+    const dpr = window.devicePixelRatio || 1;
+    const stageSig = [
+      src,
+      side,
+      fitMode,
+      dpr,
+      `${Math.round(viewRect.width)}x${Math.round(viewRect.height)}`,
+      `${li.topFrac.toFixed(4)}:${li.rightFrac.toFixed(4)}:${li.bottomFrac.toFixed(4)}:${li.leftFrac.toFixed(4)}`,
+      s.cropBorders ? 1 : 0,
+      filters && typeof filters.layerCoversStages === "function" && !filters.layerCoversStages() ? 1 : 0,
+    ].join("|");
+
+    const entry = ensureStage(view);
+    if (entry.sig === stageSig && view.hasAttribute("data-bmr-split-active")) {
+      return;
+    }
+
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    const contentLeft = li.leftFrac;
+    const contentRight = li.rightFrac;
+    const contentTop = li.topFrac;
+    const contentBottom = li.bottomFrac;
+    const contentWFrac = Math.max(0.1, 1 - contentLeft - contentRight);
+    const contentHFrac = Math.max(0.1, 1 - contentTop - contentBottom);
+
+    // Split the (optionally cropped) wide image evenly down the center.
+    const halfWFrac = contentWFrac / 2;
+    const hLeftFrac = side === "left" ? contentLeft : contentLeft + halfWFrac;
+    const hTopFrac = contentTop;
+
+    const halfNatW = nw * halfWFrac;
+    const halfNatH = nh * contentHFrac;
+
+    const stageW = Math.max(1, viewRect.width);
+    const stageH = Math.max(1, viewRect.height);
+
+    let slotW;
+    let slotH;
+    if (fitMode === "width") {
+      slotW = stageW;
+      slotH = (halfNatH / halfNatW) * stageW;
+    } else if (fitMode === "height") {
+      slotH = stageH;
+      slotW = (halfNatW / halfNatH) * stageH;
+    } else if (fitMode === "original") {
+      slotW = halfNatW;
+      slotH = halfNatH;
+    } else if (fitMode === "stretch") {
+      slotW = stageW;
+      slotH = stageH;
+    } else {
+      const scale = Math.min(stageW / halfNatW, stageH / halfNatH);
+      slotW = halfNatW * scale;
+      slotH = halfNatH * scale;
+    }
+
+    const drawSlotW = Math.max(1, Math.round(slotW * dpr) / dpr);
+    const drawSlotH = Math.max(1, Math.round(slotH * dpr) / dpr);
+    const slotLeft = Math.round(((stageW - drawSlotW) / 2) * dpr) / dpr;
+    const slotTop = Math.round(((stageH - drawSlotH) / 2) * dpr) / dpr;
+
+    const fullW = drawSlotW / halfWFrac;
+    const fullH = drawSlotH / contentHFrac;
+
+    entry.stage.style.left = "0px";
+    entry.stage.style.top = "0px";
+    entry.stage.style.width = `${stageW}px`;
+    entry.stage.style.height = `${stageH}px`;
+
+    if (entry.imgEl.getAttribute("src") !== src) {
+      entry.imgEl.src = src;
+    }
+    entry.slot.style.left = `${slotLeft}px`;
+    entry.slot.style.top = `${slotTop}px`;
+    entry.slot.style.width = `${drawSlotW}px`;
+    entry.slot.style.height = `${drawSlotH}px`;
+    entry.imgEl.style.left = `${-hLeftFrac * fullW}px`;
+    entry.imgEl.style.top = `${-hTopFrac * fullH}px`;
+    entry.imgEl.style.width = `${fullW}px`;
+    entry.imgEl.style.height = `${fullH}px`;
+
+    syncStageTint(entry);
+    entry.snapshotItem = {
+      src,
+      left: viewRect.left + slotLeft - hLeftFrac * fullW,
+      top: viewRect.top + slotTop - hTopFrac * fullH,
+      width: fullW,
+      height: fullH,
+      visibleRect: {
+        left: viewRect.left + slotLeft,
+        top: viewRect.top + slotTop,
+        width: drawSlotW,
+        height: drawSlotH,
+      },
+      objectFit: "fill",
+      objectPosition: "50% 50%",
+      borderRadius: "0px",
+      boxShadow: "none",
+      clipPath: `inset(${(hTopFrac * 100).toFixed(4)}% ${((1 - hLeftFrac - halfWFrac) * 100).toFixed(4)}% ${((1 - hTopFrac - contentHFrac) * 100).toFixed(4)}% ${(hLeftFrac * 100).toFixed(4)}%)`,
+      transform: "none",
+    };
+    entry.sig = stageSig;
+    activeSide = side;
+
+    if (!view.hasAttribute("data-bmr-split-active")) {
+      view.setAttribute("data-bmr-split-active", "");
+    }
+  }
+
+  function clearAll() {
+    for (const v of Array.from(stages.keys())) {
+      clearStage(v);
+    }
+    for (const stale of document.querySelectorAll("[data-bmr-split-stage]")) {
+      stale.remove();
+    }
+    for (const v of document.querySelectorAll("[data-bmr-split-active]")) {
+      v.removeAttribute("data-bmr-split-active");
+    }
+    for (const img of document.querySelectorAll("[data-bmr-split-pending]")) {
+      clearPending(img);
+    }
+    activeSrc = "";
+    activeSide = "";
+    activeHalf = 0;
+    hidePill();
+  }
+
+  function apply() {
+    if (disposed) return;
+    const s = settingsStore.get();
+    if (!s.dualPageSplit) {
+      clearAll();
+      return;
+    }
+
+    const views = document.querySelectorAll(PAGED_VIEW_SELECTOR);
+    for (const v of Array.from(stages.keys())) {
+      if (!v.isConnected) clearStage(v);
+    }
+
+    let anyActive = false;
+    for (const view of views) {
+      if (hasPagedViewEndOverlay(view)) {
+        clearStage(view);
+        continue;
+      }
+      const imgs = getVisiblePagedImages(view);
+      if (imgs.length !== 1) {
+        clearStage(view);
+        for (const img of imgs) clearPending(img);
+        continue;
+      }
+      const img = imgs[0];
+      watchImgLoad(img);
+      const si = resolveImgSrc(img);
+      const src = si.src;
+      if (!src || si.swapping || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+        // Keep the raw full wide image hidden while swapping/loading so it never flashes.
+        if (src) markPending(img);
+        clearStage(view);
+        continue;
+      }
+      // Mihon ImageUtil.isWideImage: naturalWidth > naturalHeight.
+      if (img.naturalWidth <= img.naturalHeight) {
+        clearStage(view);
+        clearPending(img);
+        continue;
+      }
+
+      if (src !== activeSrc) {
+        activeSrc = src;
+        userSteppedCurrent = false;
+        const livePageNum = readCurrentPageNumber();
+        const curIdx = getBridgePageIndex();
+        if (livePageNum !== null && lastSeenPageNum !== null && livePageNum !== lastSeenPageNum) {
+          lastTurnDir = livePageNum > lastSeenPageNum ? "forward" : "backward";
+          enteredAwaitingBridge = false;
+        } else {
+          enteredAwaitingBridge = curIdx === lastPageIndex;
+        }
+        enteredAt = Date.now();
+        activeHalf = lastTurnDir === "backward" ? 1 : 0;
+        if (livePageNum !== null) lastSeenPageNum = livePageNum;
+      }
+
+      const viewRect = view.getBoundingClientRect();
+      if (viewRect.width <= 1 || viewRect.height <= 1) continue;
+      renderStage(view, img, src, viewRect);
+      clearPending(img);
+      anyActive = true;
+    }
+
+    if (anyActive && s.showPageNumber) {
+      const pill = ensurePill();
+      pill.textContent = `Split ${activeHalf + 1} / 2`;
+    } else {
+      hidePill();
+      if (!anyActive) {
+        activeSrc = "";
+        activeSide = "";
+        enteredAwaitingBridge = false;
+        const livePageNum = readCurrentPageNumber();
+        if (livePageNum !== null) lastSeenPageNum = livePageNum;
+      }
+    }
+  }
+
+  function scheduleApply() {
+    if (resizeRaf) return;
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = 0;
+      apply();
+    });
+  }
+
+  function isActive() {
+    return Boolean(
+      settingsStore.get().dualPageSplit &&
+        activeSrc &&
+        document.querySelector(`${PAGED_VIEW_SELECTOR}[data-bmr-split-active]`)
+    );
+  }
+
+  function noteTurnIntent(isForward) {
+    lastTurnDir = isForward ? "forward" : "backward";
+  }
+
+  function tryStepHalf(isForward) {
+    if (!isActive()) return false;
+    if (isForward && activeHalf === 0) {
+      activeHalf = 1;
+      userSteppedCurrent = true;
+      enteredAwaitingBridge = false;
+      lastTurnDir = "forward";
+      apply();
+      if (typeof halfStepListener === "function") halfStepListener("next");
+      return true;
+    }
+    if (!isForward && activeHalf === 1) {
+      activeHalf = 0;
+      userSteppedCurrent = true;
+      enteredAwaitingBridge = false;
+      lastTurnDir = "backward";
+      apply();
+      if (typeof halfStepListener === "function") halfStepListener("prev");
+      return true;
+    }
+    lastTurnDir = isForward ? "forward" : "backward";
+    return false;
+  }
+
+  function isViewReady(viewEl) {
+    if (!settingsStore.get().dualPageSplit || !viewEl) return true;
+    const imgs = getVisiblePagedImages(viewEl);
+    if (imgs.length !== 1) return true;
+    const img = imgs[0];
+    const si = resolveImgSrc(img);
+    if (si.swapping || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+      return false;
+    }
+    if (img.naturalWidth > img.naturalHeight) {
+      return viewEl.hasAttribute("data-bmr-split-active");
+    }
+    return true;
+  }
+
+  function getSnapshotItem(viewEl) {
+    if (!settingsStore.get().dualPageSplit || !viewEl) return null;
+    const entry = stages.get(viewEl);
+    if (
+      !entry ||
+      !entry.stage.isConnected ||
+      !viewEl.hasAttribute("data-bmr-split-active") ||
+      !entry.snapshotItem
+    ) {
+      return null;
+    }
+    return {
+      item: entry.snapshotItem,
+      sig: `${activeSrc}#split:${activeHalf}:${activeSide}`,
+    };
+  }
+
+  function markPendingOnSwap(img) {
+    if (!settingsStore.get().dualPageSplit || !img) return;
+    watchImgLoad(img);
+    const si = resolveImgSrc(img);
+    if (!si.src) return;
+    if (!si.swapping && img.complete && img.naturalWidth > 0 && si.src === activeSrc) return;
+    markPending(img);
+  }
+
+  function onBridgeContext(ctx) {
+    const idx = typeof ctx?.pageIndex === "number" ? ctx.pageIndex : null;
+    if (idx !== null && lastPageIndex !== null && idx !== lastPageIndex) {
+      const nextDir = idx > lastPageIndex ? "forward" : "backward";
+      lastTurnDir = nextDir;
+      lastSeenPageNum = idx + 1;
+      // Fix race where React swapped <img src> onto a wide page before ReaderBridge fired useEffect.
+      if (
+        enteredAwaitingBridge &&
+        !userSteppedCurrent &&
+        Date.now() - enteredAt < 1500 &&
+        isActive()
+      ) {
+        enteredAwaitingBridge = false;
+        const wantHalf = nextDir === "backward" ? 1 : 0;
+        if (activeHalf !== wantHalf) {
+          activeHalf = wantHalf;
+          apply();
+        }
+      } else {
+        enteredAwaitingBridge = false;
+      }
+    }
+    if (idx !== null) lastPageIndex = idx;
+  }
+
+  function reset() {
+    lastPageIndex = null;
+    lastSeenPageNum = null;
+    enteredAwaitingBridge = false;
+    userSteppedCurrent = false;
+    lastTurnDir = "forward";
+    clearAll();
+  }
+
+  function destroy() {
+    disposed = true;
+    settledListener = null;
+    halfStepListener = null;
+    if (resizeRaf) {
+      window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
+    clearAll();
+  }
+
+  return {
+    apply,
+    scheduleApply,
+    clearAll,
+    reset,
+    destroy,
+    isActive,
+    isViewReady,
+    getSnapshotItem,
+    markPendingOnSwap,
+    setSettledListener(fn) {
+      settledListener = typeof fn === "function" ? fn : null;
+    },
+    setHalfStepListener(fn) {
+      halfStepListener = typeof fn === "function" ? fn : null;
+    },
+    noteTurnIntent,
+    tryStepHalf,
+    onBridgeContext,
+  };
+}
+
+// ── Navigate Pan + Split-Turn Coordinator (Mihon PagerViewer parity) ────────
+function createNavigatePanController(settingsStore, zoomStore, dualPageSplit, cropBorders = null) {
+  let nativePanRaf = 0;
+  let bypassKey = false;
+
+  function cancelNativePan() {
+    if (nativePanRaf) {
+      window.cancelAnimationFrame(nativePanRaf);
+      nativePanRaf = 0;
+    }
+  }
+
+  function findScroller(axis) {
+    const pagedView = document.querySelector(PAGED_VIEW_SELECTOR);
+    if (!pagedView) return null;
+    const isScrollable = (el) => {
+      if (!(el instanceof Element) || el.closest("[data-bmr-root]")) return false;
+      if (axis === "x") {
+        if (el.scrollWidth <= el.clientWidth + 2) return false;
+        const ox = window.getComputedStyle(el).overflowX;
+        return ox === "auto" || ox === "scroll" || ox === "overlay" || el === pagedView;
+      }
+      if (el.scrollHeight <= el.clientHeight + 2) return false;
+      const oy = window.getComputedStyle(el).overflowY;
+      return oy === "auto" || oy === "scroll" || oy === "overlay" || el === pagedView;
+    };
+    let node = pagedView;
+    for (let i = 0; i < 6 && node && node !== document.body; i += 1) {
+      if (isScrollable(node)) return node;
+      node = node.parentElement;
+    }
+    // Also check descendants inside paged-view for inner scroll containers.
+    for (const child of pagedView.querySelectorAll("div, section, main")) {
+      if (isScrollable(child)) return child;
+    }
+    return null;
+  }
+
+  function getScrollBoundsX(scroller) {
+    const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const isRtl = window.getComputedStyle(scroller).direction === "rtl";
+    return isRtl ? { min: -maxX, max: 0, maxX } : { min: 0, max: maxX, maxX };
+  }
+
+  function canPanNative(dir) {
+    const scroller = findScroller("x");
+    if (!scroller) return false;
+    const b = getScrollBoundsX(scroller);
+    if (b.maxX <= 1) return false;
+    return dir === "left" ? scroller.scrollLeft > b.min + 1 : scroller.scrollLeft < b.max - 1;
+  }
+
+  function canPanNativeVertical(dir) {
+    const scroller = findScroller("y");
+    if (!scroller) return false;
+    const maxY = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    if (maxY <= 1) return false;
+    return dir === "up" ? scroller.scrollTop > 1 : scroller.scrollTop < maxY - 1;
+  }
+
+  function animateNativeScroll2D(scrollerX, targetLeft, scrollerY, targetTop) {
+    const startLeft = scrollerX ? scrollerX.scrollLeft : 0;
+    const startTop = scrollerY ? scrollerY.scrollTop : 0;
+    const dx = scrollerX ? targetLeft - startLeft : 0;
+    const dy = scrollerY ? targetTop - startTop : 0;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return false;
+    cancelNativePan();
+    const startAt = performance.now();
+    const DURATION_MS = 250; // Matches Mihon ReaderPageImageView.pan (250ms EASE_OUT_QUAD).
+    const tick = (now) => {
+      const t = clamp((now - startAt) / DURATION_MS, 0, 1);
+      const eased = 1 - (1 - t) * (1 - t);
+      if (scrollerX && Math.abs(dx) > 1) scrollerX.scrollLeft = startLeft + dx * eased;
+      if (scrollerY && Math.abs(dy) > 1) scrollerY.scrollTop = startTop + dy * eased;
+      if (t < 1) {
+        nativePanRaf = window.requestAnimationFrame(tick);
+      } else {
+        nativePanRaf = 0;
+      }
+    };
+    nativePanRaf = window.requestAnimationFrame(tick);
+    return true;
+  }
+
+  function panNativeReadingOrder(dir, isForward, rtl) {
+    const sx = findScroller("x");
+    const sy = findScroller("y");
+    if (!sx && !sy) return false;
+    const bx = sx ? getScrollBoundsX(sx) : null;
+    const isRtlDomX = sx ? window.getComputedStyle(sx).direction === "rtl" : false;
+    const overflowX = bx && bx.maxX > 1 ? bx.maxX : 0;
+    const overflowY = sy ? Math.max(0, sy.scrollHeight - sy.clientHeight) : 0;
+    if (overflowX <= CAM_EDGE_EPS_PX && overflowY <= CAM_EDGE_EPS_PX) return false;
+
+    const backend = {
+      getReadingState: (dirRtl) => {
+        let u = 0;
+        if (sx && overflowX > 0) {
+          // Canonical offset from left in [0, maxX], handling Chromium negative RTL scrollLeft.
+          const fromLeft = isRtlDomX ? bx.maxX + sx.scrollLeft : sx.scrollLeft;
+          u = clamp(dirRtl ? (bx.maxX - fromLeft) / bx.maxX : fromLeft / bx.maxX, 0, 1);
+        }
+        const v = sy && overflowY > 0 ? clamp(sy.scrollTop / overflowY, 0, 1) : 0;
+        return {
+          u,
+          v,
+          overflowX,
+          overflowY,
+          vpW: sx ? sx.clientWidth : 1,
+          vpH: sy ? sy.clientHeight : 1,
+        };
+      },
+      setReadingState: (nextU, nextV, dirRtl) => {
+        let targetLeft = sx ? sx.scrollLeft : 0;
+        if (sx && overflowX > 0) {
+          const fromLeft = dirRtl ? (1 - nextU) * bx.maxX : nextU * bx.maxX;
+          targetLeft = isRtlDomX ? fromLeft - bx.maxX : fromLeft;
+        }
+        const targetTop = sy && overflowY > 0 ? nextV * overflowY : 0;
+        animateNativeScroll2D(sx, targetLeft, sy, targetTop);
+      },
+    };
+    return stepReadingOrder(backend, isForward, rtl);
+  }
+
+  function shouldInterceptTap() {
+    const s = settingsStore.get();
+    if (s.dualPageSplit && dualPageSplit.isActive()) return true;
+    if (
+      s.navigateToPan &&
+      ((cropBorders && cropBorders.hasActiveCamera()) ||
+        zoomStore.canPanHorizontal("left") ||
+        zoomStore.canPanHorizontal("right") ||
+        zoomStore.canPanVertical("up") ||
+        zoomStore.canPanVertical("down") ||
+        canPanNative("left") ||
+        canPanNative("right") ||
+        canPanNativeVertical("up") ||
+        canPanNativeVertical("down"))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function tryHandleTurn(dir, rtl = false) {
+    const s = settingsStore.get();
+    const isForward = rtl ? dir === "left" : dir === "right";
+    const panRtl = s.navigatePanInvert ? !rtl : rtl;
+
+    // 1. Unified crop camera stage (single & spread) takes priority with exact (u, v) even stops.
+    if (s.navigateToPan && cropBorders && cropBorders.hasActiveCamera()) {
+      if (cropBorders.tryStepCamera(isForward, rtl)) return true;
+    } else if (s.navigateToPan) {
+      // 2. Fallback for uncropped zoomStore / native scroll views using the same even-stop machine.
+      if (zoomStore.panReadingOrder(dir, isForward, panRtl)) return true;
+      if (panNativeReadingOrder(dir, isForward, panRtl)) return true;
+    }
+
+    // 3. Step halves of a split wide page before turning the underlying Caye page.
+    if (s.dualPageSplit && dualPageSplit.tryStepHalf(isForward)) return true;
+
+    dualPageSplit.noteTurnIntent(isForward);
+    if (cropBorders) cropBorders.noteCamTurnIntent(isForward);
+    return false;
+  }
+
+  function dispatchTurnKey(key) {
+    bypassKey = true;
+    try {
+      dispatchReaderTurnKey(key);
+    } finally {
+      bypassKey = false;
+    }
+  }
+
+  const onKeyDown = (event) => {
+    if (bypassKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!document.querySelector(PAGED_VIEW_SELECTOR)) return;
+    if (hasOpenReaderDialogOrPopover()) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    const dir = event.key === "ArrowLeft" ? "left" : "right";
+    const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
+    if (tryHandleTurn(dir, rtl)) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+  };
+
+  window.addEventListener("keydown", onKeyDown, true);
+
+  return {
+    shouldInterceptTap,
+    tryHandleTurn,
+    dispatchTurnKey,
+    setBypassZoomEvents(active) {
+      zoomStore.setBypassEvents(active);
+    },
+    destroy() {
+      cancelNativePan();
+      window.removeEventListener("keydown", onKeyDown, true);
     },
   };
 }
@@ -6103,9 +7142,10 @@ function getZoneBoxes(mode, smaller, invert, rtl = false) {
   }));
 }
 
-function shouldInterceptTapZones(s) {
+function shouldInterceptTapZones(s, navController = null) {
   if (s.tapZoneMode !== "default") return true;
-  return Boolean(s.tapZoneInvert || s.tapZoneSmaller);
+  if (Boolean(s.tapZoneInvert || s.tapZoneSmaller)) return true;
+  return Boolean(navController && navController.shouldInterceptTap());
 }
 
 function hasActiveZoomTransform(pagedView) {
@@ -6172,9 +7212,10 @@ function isReaderChromeTarget(target, pagedView, viewRect) {
   return false;
 }
 
-function createTapZonesController(settingsStore) {
+function createTapZonesController(settingsStore, navController = null) {
   let downX = 0;
   let downY = 0;
+  let hasDown = false;
   let activeTap = null; // { target, x, y, pointerId, scrollable, blocked }
   let bypassNext = false;
   let contextMenuPendingDismiss = false;
@@ -6266,6 +7307,9 @@ function createTapZonesController(settingsStore) {
         : pagedView;
 
     bypassNext = true;
+    if (navController && typeof navController.setBypassZoomEvents === "function") {
+      navController.setBypassZoomEvents(true);
+    }
     try {
       const common = {
         bubbles: true,
@@ -6282,6 +7326,9 @@ function createTapZonesController(settingsStore) {
       }
       centerTarget.dispatchEvent(new MouseEvent("click", { ...common, buttons: 0, detail: 1 }));
     } finally {
+      if (navController && typeof navController.setBypassZoomEvents === "function") {
+        navController.setBypassZoomEvents(false);
+      }
       bypassNext = false;
     }
   }
@@ -6289,7 +7336,7 @@ function createTapZonesController(settingsStore) {
   function resolveEligibleTap(event) {
     if (bypassNext) return null;
     const s = settingsStore.get();
-    if (!shouldInterceptTapZones(s)) return null;
+    if (!shouldInterceptTapZones(s, navController)) return null;
     if (typeof event.button === "number" && event.button !== 0) return null;
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
     if (hasOpenReaderDialogOrPopover()) return null;
@@ -6318,6 +7365,7 @@ function createTapZonesController(settingsStore) {
 
   const onContextMenu = () => {
     activeTap = null;
+    hasDown = false;
     contextMenuPendingDismiss = true;
     bypassClickForDismiss = false;
   };
@@ -6331,6 +7379,7 @@ function createTapZonesController(settingsStore) {
 
   const onWindowBlur = () => {
     activeTap = null;
+    hasDown = false;
     contextMenuPendingDismiss = false;
     bypassClickForDismiss = false;
   };
@@ -6338,6 +7387,7 @@ function createTapZonesController(settingsStore) {
   const onVisibilityChange = () => {
     if (document.visibilityState !== "visible") {
       activeTap = null;
+      hasDown = false;
       contextMenuPendingDismiss = false;
       bypassClickForDismiss = false;
     }
@@ -6347,6 +7397,7 @@ function createTapZonesController(settingsStore) {
   const onPointerDown = (event) => {
     downX = event.clientX;
     downY = event.clientY;
+    hasDown = true;
     activeTap = null;
     bypassClickForDismiss = false;
 
@@ -6437,8 +7488,16 @@ function createTapZonesController(settingsStore) {
     event.stopImmediatePropagation();
   };
 
+  const onPointerCancel = () => {
+    if (bypassNext) return;
+    activeTap = null;
+    hasDown = false;
+  };
+
   const onClick = (event) => {
     if (bypassNext) return;
+    const hadDown = hasDown;
+    hasDown = false;
     if (bypassClickForDismiss) {
       bypassClickForDismiss = false;
       activeTap = null;
@@ -6451,8 +7510,8 @@ function createTapZonesController(settingsStore) {
     activeTap = null;
     if (!info) return;
 
-    // Ignore drag-to-pan gestures.
-    if (Math.hypot(event.clientX - downX, event.clientY - downY) > 8) return;
+    // Ignore drag-to-pan gestures (only when pointerdown wasn't intercepted by zoomStore).
+    if (hadDown && Math.hypot(event.clientX - downX, event.clientY - downY) > 8) return;
 
     const { pagedView, rect, settings: s } = info;
     const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
@@ -6474,8 +7533,11 @@ function createTapZonesController(settingsStore) {
     }
 
     const isNext = hit.action === "next";
-    const key = isNext ? (rtl ? "ArrowLeft" : "ArrowRight") : rtl ? "ArrowRight" : "ArrowLeft";
-    dispatchReaderTurnKey(key);
+    const dir = isNext ? (rtl ? "left" : "right") : rtl ? "right" : "left";
+    if (navController && navController.tryHandleTurn(dir, rtl)) return;
+    const key = dir === "left" ? "ArrowLeft" : "ArrowRight";
+    if (navController) navController.dispatchTurnKey(key);
+    else dispatchReaderTurnKey(key);
   };
 
   window.addEventListener("contextmenu", onContextMenu, true);
@@ -6485,6 +7547,8 @@ function createTapZonesController(settingsStore) {
   window.addEventListener("pointerdown", onPointerDown, true);
   window.addEventListener("mousedown", onMouseDown, true);
   window.addEventListener("pointerup", onPointerUp, true);
+  window.addEventListener("pointercancel", onPointerCancel, true);
+  window.addEventListener("lostpointercapture", onPointerCancel, true);
   window.addEventListener("mouseup", onMouseUp, true);
   window.addEventListener("touchend", onTouchEnd, true);
   window.addEventListener("click", onClick, true);
@@ -6501,6 +7565,8 @@ function createTapZonesController(settingsStore) {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("mousedown", onMouseDown, true);
       window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointercancel", onPointerCancel, true);
+      window.removeEventListener("lostpointercapture", onPointerCancel, true);
       window.removeEventListener("mouseup", onMouseUp, true);
       window.removeEventListener("touchend", onTouchEnd, true);
       window.removeEventListener("click", onClick, true);
@@ -6695,6 +7761,7 @@ function isReaderMenuVisible() {
 
 function createAutoScrollController(page, settingsStore) {
   const USER_PAUSE_MS = 1500;
+  const MENU_CACHE_MS = 120;
   let rafId = 0;
   let lastTs = 0;
   let scrollCarry = 0;
@@ -6702,9 +7769,27 @@ function createAutoScrollController(page, settingsStore) {
   let pausedUntil = 0;
   let lastPageIndex = null;
   let lastScroller = null;
+  let menuVisibleCache = false;
+  let menuCheckedAt = 0;
   let disposed = false;
 
+  function invalidateMenuCache() {
+    menuCheckedAt = 0;
+  }
+
+  function isMenuVisibleCached(now) {
+    if (menuCheckedAt > 0 && now - menuCheckedAt < MENU_CACHE_MS) {
+      return menuVisibleCache;
+    }
+    menuVisibleCache = isReaderMenuVisible();
+    menuCheckedAt = now;
+    return menuVisibleCache;
+  }
+
   function findVerticalScroller() {
+    if (lastScroller && lastScroller.isConnected && lastScroller.scrollHeight > lastScroller.clientHeight + 2) {
+      return lastScroller;
+    }
     const cont = document.querySelector('[data-slot="continuous-view"]');
     if (cont) {
       let node = cont;
@@ -6780,7 +7865,8 @@ function createAutoScrollController(page, settingsStore) {
       return;
     }
 
-    if (isReaderMenuVisible()) {
+    const now = performance.now();
+    if (isMenuVisibleCached(now)) {
       lastTs = 0;
       scrollCarry = 0;
       pagedElapsedMs = 0;
@@ -6788,7 +7874,7 @@ function createAutoScrollController(page, settingsStore) {
       return;
     }
 
-    if (performance.now() < pausedUntil) {
+    if (now < pausedUntil) {
       lastTs = 0;
       rafId = window.requestAnimationFrame(tick);
       return;
@@ -6885,6 +7971,7 @@ function createAutoScrollController(page, settingsStore) {
   };
 
   const onKeyDown = (event) => {
+    invalidateMenuCache();
     if (!settingsStore.get().autoScrollEnabled || !event.isTrusted) return;
     if (isIgnoredEventTarget(event.target)) return;
     if (
@@ -6904,9 +7991,11 @@ function createAutoScrollController(page, settingsStore) {
 
   const onVisibilityChange = () => {
     lastTs = 0;
+    invalidateMenuCache();
     if (document.visibilityState === "visible") sync();
   };
 
+  window.addEventListener("pointerdown", invalidateMenuCache, { passive: true, capture: true });
   window.addEventListener("wheel", onWheel, { passive: true, capture: true });
   window.addEventListener("touchmove", onTouchMove, { passive: true, capture: true });
   document.addEventListener("keydown", onKeyDown, true);
@@ -6914,18 +8003,21 @@ function createAutoScrollController(page, settingsStore) {
 
   return {
     sync,
+    onBridgeContext: invalidateMenuCache,
     reset() {
       scrollCarry = 0;
       pagedElapsedMs = 0;
       pausedUntil = 0;
       lastTs = 0;
       lastScroller = null;
+      invalidateMenuCache();
       lastPageIndex = getBridgePageIndex();
       sync();
     },
     destroy() {
       disposed = true;
       stopLoop();
+      window.removeEventListener("pointerdown", invalidateMenuCache, true);
       window.removeEventListener("wheel", onWheel, true);
       window.removeEventListener("touchmove", onTouchMove, true);
       document.removeEventListener("keydown", onKeyDown, true);
@@ -7835,16 +8927,21 @@ function detectRtlFromDom() {
     if (raw === "ltr") return false;
   }
 
-  // 2. Check the live Reading direction controls whenever the settings popover is open.
+  // 2. Check the live Reading direction controls only inside an open settings popover.
+  const popScope =
+    document.querySelector("[data-bmr-popover-body]") ||
+    document.querySelector('[data-slot="popover-content"]');
   let rtlBtn = null;
   let ltrBtn = null;
-  for (const b of document.querySelectorAll('button, [role="radio"], [role="tab"], [role="option"]')) {
-    if (b.closest("[data-bmr-root]")) continue;
-    const label = `${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`.trim();
-    if (/^(?:right[\s-]+to[\s-]+left|rtl)$/i.test((b.textContent || "").trim()) || /\bright[\s-]+to[\s-]+left\b/i.test(label)) {
-      rtlBtn = b;
-    } else if (/^(?:left[\s-]+to[\s-]+right|ltr)$/i.test((b.textContent || "").trim()) || /\bleft[\s-]+to[\s-]+right\b/i.test(label)) {
-      ltrBtn = b;
+  if (popScope) {
+    for (const b of popScope.querySelectorAll('button, [role="radio"], [role="tab"], [role="option"]')) {
+      if (b.closest("[data-bmr-root]")) continue;
+      const label = `${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`.trim();
+      if (/^(?:right[\s-]+to[\s-]+left|rtl)$/i.test((b.textContent || "").trim()) || /\bright[\s-]+to[\s-]+left\b/i.test(label)) {
+        rtlBtn = b;
+      } else if (/^(?:left[\s-]+to[\s-]+right|ltr)$/i.test((b.textContent || "").trim()) || /\bleft[\s-]+to[\s-]+right\b/i.test(label)) {
+        ltrBtn = b;
+      }
     }
   }
   if (rtlBtn || ltrBtn) {
@@ -7942,18 +9039,31 @@ function emptySnapshot() {
   return { items: [], sig: "", ready: false, pendingImgs: [] };
 }
 
-function snapshotPagedView(viewEl, cropBorders = null) {
+function snapshotPagedView(viewEl, cropBorders = null, dualPageSplit = null) {
   if (!viewEl) return emptySnapshot();
   const viewRect = viewEl.getBoundingClientRect();
   if (viewRect.width <= 0 || viewRect.height <= 0) {
     return emptySnapshot();
   }
 
+  const splitSnap =
+    dualPageSplit && typeof dualPageSplit.getSnapshotItem === "function"
+      ? dualPageSplit.getSnapshotItem(viewEl)
+      : null;
+  if (splitSnap && splitSnap.item) {
+    return {
+      items: [splitSnap.item],
+      sig: splitSnap.sig,
+      ready: true,
+      pendingImgs: [],
+    };
+  }
+
   const stageItems =
     cropBorders && typeof cropBorders.getSpreadSnapshotItems === "function"
       ? cropBorders.getSpreadSnapshotItems(viewEl)
       : null;
-  if (stageItems && stageItems.length === 2) {
+  if (stageItems && stageItems.length >= 1) {
     return {
       items: stageItems,
       sig: stageItems.map((it) => it.src).join("|"),
@@ -8020,7 +9130,7 @@ function snapshotPagedView(viewEl, cropBorders = null) {
   };
 }
 
-function createPageTransitionController(settingsStore, cropBorders, preloader, filters) {
+function createPageTransitionController(settingsStore, cropBorders, preloader, filters, dualPageSplit = null) {
   let lastPageNum = null;
   let lastSnapshot = emptySnapshot();
   let activeCleanup = null;
@@ -8029,8 +9139,13 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
   let pendingDelta = 0;
   let pendingDeltaAt = 0;
   const watchedImgs = new WeakSet();
+  const erroredImgs = new WeakMap(); // img -> src
   const decodedSigs = new Set(); // Bounded set of recently decoded snapshot sigs
-  const decodingImgs = new WeakSet();
+  const decodingImgs = new WeakMap(); // img -> src
+  let isChecking = false;
+  let recheckRequested = false;
+  let recheckSkipCrop = true;
+  let disposed = false;
 
   // Hold outgoing page over the host loading spinner while an incoming page loads.
   let holdStage = null;
@@ -8112,10 +9227,19 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
     if (viewRect.width <= 0 || viewRect.height <= 0) return;
 
     const rawStage = unionRects(outgoing.items);
+    if (
+      !Number.isFinite(rawStage.left) ||
+      !Number.isFinite(rawStage.top) ||
+      !Number.isFinite(rawStage.right) ||
+      !Number.isFinite(rawStage.bottom)
+    ) {
+      return;
+    }
     const stageLeft = Math.floor(Math.max(viewRect.left, rawStage.left));
     const stageTop = Math.floor(Math.max(viewRect.top, rawStage.top));
     const stageRight = Math.ceil(Math.min(viewRect.right, rawStage.right));
     const stageBottom = Math.ceil(Math.min(viewRect.bottom, rawStage.bottom));
+    if (stageRight <= stageLeft || stageBottom <= stageTop) return;
     const stageWidth = Math.max(1, stageRight - stageLeft);
     const stageHeight = Math.max(1, stageBottom - stageTop);
 
@@ -8200,23 +9324,32 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
     }
 
     let needsWait = false;
+    let hasIncomplete = false;
     for (const img of imgs) {
+      const src = img.currentSrc || img.getAttribute("src") || "";
       if (!img.complete || img.naturalWidth <= 0) {
+        if (src && erroredImgs.get(img) === src) continue;
+        hasIncomplete = true;
         needsWait = true;
         continue;
       }
-      if (preloader && preloader.isDecoded(img.currentSrc || img.getAttribute("src") || "")) {
+      if (preloader && preloader.isDecoded(src)) {
         continue;
       }
-      if (typeof img.decode === "function" && !decodingImgs.has(img)) {
+      if (typeof img.decode === "function" && decodingImgs.get(img) !== src) {
         needsWait = true;
-        decodingImgs.add(img);
+        decodingImgs.set(img, src);
         const raceTimeout = new Promise((resolve) => window.setTimeout(resolve, 28));
         Promise.race([img.decode().catch(() => {}), raceTimeout]).then(() => {
-          decodingImgs.delete(img);
-          markDecoded(sig);
-          check();
+          if (decodingImgs.get(img) === src) decodingImgs.delete(img);
+          if (disposed || !img.isConnected) return;
+          if (!hasIncomplete && imgs.every((im) => im.complete && im.naturalWidth > 0)) {
+            markDecoded(sig);
+          }
+          check(true);
         });
+      } else if (decodingImgs.get(img) === src) {
+        needsWait = true;
       }
     }
     if (!needsWait) {
@@ -8271,31 +9404,33 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
     else if (/^(?:left[\s-]+to[\s-]+right|ltr)$/i.test(txt)) cachedRtl = false;
   };
 
-  const onBridgeContext = (event) => {
-    const ctx = event?.detail;
+  const onBridgeContext = (ctx) => {
     if (ctx && typeof ctx.direction === "string") {
       const d = ctx.direction.toLowerCase();
       if (d === "rtl") cachedRtl = true;
       else if (d === "ltr") cachedRtl = false;
     }
-    check();
+    check(true);
   };
 
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("click", onDirectionClick, true);
-  window.addEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
 
   function waitForImages(imgs) {
     for (const img of imgs) {
       if (watchedImgs.has(img)) continue;
       watchedImgs.add(img);
-      const rerun = () => {
+      img.addEventListener("load", () => {
+        erroredImgs.delete(img);
         if (cropBorders) cropBorders.apply();
-        check();
-      };
-      img.addEventListener("load", rerun, { once: true });
-      img.addEventListener("error", rerun, { once: true });
+        check(true);
+      });
+      img.addEventListener("error", () => {
+        const src = img.currentSrc || img.getAttribute("src") || "";
+        if (src) erroredImgs.set(img, src);
+        check(true);
+      });
     }
   }
 
@@ -8359,10 +9494,19 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
 
     const viewRect = viewEl.getBoundingClientRect();
     const rawStage = unionRects([...outgoing.items, ...incoming.items]);
+    if (
+      !Number.isFinite(rawStage.left) ||
+      !Number.isFinite(rawStage.top) ||
+      !Number.isFinite(rawStage.right) ||
+      !Number.isFinite(rawStage.bottom)
+    ) {
+      return;
+    }
     const stageLeft = Math.floor(Math.max(viewRect.left, rawStage.left));
     const stageTop = Math.floor(Math.max(viewRect.top, rawStage.top));
     const stageRight = Math.ceil(Math.min(viewRect.right, rawStage.right));
     const stageBottom = Math.ceil(Math.min(viewRect.bottom, rawStage.bottom));
+    if (stageRight <= stageLeft || stageBottom <= stageTop) return;
     const stageWidth = Math.max(1, stageRight - stageLeft);
     const stageHeight = Math.max(1, stageBottom - stageTop);
 
@@ -8542,7 +9686,7 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
     safetyTimer = window.setTimeout(cleanup, duration + 40);
   }
 
-  function check(skipCropApply = false) {
+  function runCheckOnce(skipCropApply = false) {
     const settings = settingsStore.get();
     const pagedView = document.querySelector(PAGED_VIEW_SELECTOR);
     if (!pagedView) {
@@ -8557,6 +9701,12 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
 
     syncAnimActiveAttr(pagedView, settings.animateTransitions);
 
+    if (hasPagedViewEndOverlay(pagedView)) {
+      clearHold(false);
+      cancelActive();
+      return;
+    }
+
     // Keep direction cache fresh whenever bridge or popover is available.
     const liveRtl = detectRtlFromDom();
     if (liveRtl !== null) cachedRtl = liveRtl;
@@ -8567,10 +9717,21 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
     }
 
     const pageNum = readCurrentPageNumber();
-    const nextSnapshot = snapshotPagedView(pagedView, cropBorders);
+    const nextSnapshot = snapshotPagedView(pagedView, cropBorders, dualPageSplit);
 
     if (nextSnapshot.pendingImgs.length > 0) {
       waitForImages(nextSnapshot.pendingImgs);
+      // Do not freeze on the outgoing page when all pending images already errored.
+      const allPendingErrored = nextSnapshot.pendingImgs.every((img) => {
+        const src = img.currentSrc || img.getAttribute("src") || "";
+        return Boolean(img.complete && img.naturalWidth === 0 && src && erroredImgs.get(img) === src);
+      });
+      if (allPendingErrored) {
+        clearHold(false);
+        pendingDelta = 0;
+        if (pageNum !== null) lastPageNum = pageNum;
+        return;
+      }
     }
 
     if (lastPageNum === null && lastSnapshot.sig === "") {
@@ -8615,7 +9776,8 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
       }
 
       const cropReady = !cropBorders || cropBorders.isViewReady(pagedView);
-      if (!nextSnapshot.ready || !cropReady) {
+      const splitReady = !dualPageSplit || dualPageSplit.isViewReady(pagedView);
+      if (!nextSnapshot.ready || !cropReady || !splitReady) {
         // Hold outgoing page seamlessly while the incoming page downloads & crops.
         if (rawDelta !== 0) {
           pendingDelta = rawDelta;
@@ -8695,7 +9857,7 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
       if (pageNum !== null) lastPageNum = pageNum;
     } else {
       if (pageNum !== null) lastPageNum = pageNum;
-      if (nextSnapshot.ready && (!cropBorders || cropBorders.isViewReady(pagedView))) {
+      if (nextSnapshot.ready && (!cropBorders || cropBorders.isViewReady(pagedView)) && (!dualPageSplit || dualPageSplit.isViewReady(pagedView))) {
         if (holdStage) {
           clearHold(true);
         }
@@ -8707,8 +9869,35 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
     }
   }
 
+  function check(skipCropApply = false, forcedSide = null) {
+    if (disposed) return;
+    if (forcedSide === "left" || forcedSide === "right") {
+      lastInputSide = forcedSide;
+      lastInputAt = Date.now();
+      pendingDelta = 0;
+    }
+    if (isChecking) {
+      recheckRequested = true;
+      recheckSkipCrop = recheckSkipCrop && Boolean(skipCropApply);
+      return;
+    }
+    isChecking = true;
+    try {
+      runCheckOnce(skipCropApply);
+      while (recheckRequested && !disposed) {
+        const nextSkip = recheckSkipCrop;
+        recheckRequested = false;
+        recheckSkipCrop = true;
+        runCheckOnce(nextSkip);
+      }
+    } finally {
+      isChecking = false;
+    }
+  }
+
   return {
     check,
+    onBridgeContext,
     clear() {
       clearHold(false);
       cancelActive();
@@ -8724,6 +9913,7 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
       pendingDeltaAt = 0;
     },
     destroy() {
+      disposed = true;
       clearHold(false);
       cancelActive();
       const pagedView = document.querySelector(PAGED_VIEW_SELECTOR);
@@ -8731,7 +9921,6 @@ function createPageTransitionController(settingsStore, cropBorders, preloader, f
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("click", onDirectionClick, true);
-      window.removeEventListener(BRIDGE_CONTEXT_EVENT, onBridgeContext);
     },
   };
 }
@@ -9235,6 +10424,37 @@ function buildSegmentedControl({ options, value, ariaLabel, onChange }) {
   };
 }
 
+function findNativeOnlyForTitleRow(popoverBody) {
+  if (!popoverBody) return null;
+  const labelEl = findLeafByRegex(popoverBody, /^only\s+for\s+this\s+title:?$/i, { excludeButtons: true });
+  if (!labelEl) return null;
+
+  let best = null;
+  let container = labelEl.parentElement;
+  for (let depth = 0; depth < 4 && container && container !== popoverBody; depth += 1) {
+    if (container.closest("[data-bmr-root]")) return null;
+    const text = (container.textContent || "").toLowerCase();
+    if (
+      text.includes("zoom") ||
+      text.includes("reading direction") ||
+      text.includes("scroll direction") ||
+      text.includes("space between") ||
+      text.includes("page shadow") ||
+      text.includes("rotation") ||
+      text.includes("mark last page") ||
+      text.includes("layout")
+    ) {
+      break;
+    }
+    const sw = container.querySelector('[role="switch"], [data-slot="switch"], input[type="checkbox"]');
+    if (sw && !sw.closest("[data-bmr-root]")) {
+      best = container;
+    }
+    container = container.parentElement;
+  }
+  return best;
+}
+
 function findNativePageShadow(popoverBody) {
   if (!popoverBody) return null;
   const labelEl = findLeafByRegex(popoverBody, /^page\s+shadow:?$/i, { excludeButtons: true });
@@ -9431,21 +10651,57 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
   });
   pageShadowToggle.row.hidden = true;
 
-  // 4b. Invert double pages (shown in Spread mode)
+  // 4b. Invert double pages (shown in Spread mode or when Split wide pages is enabled)
   const invertSpreadToggle = buildToggleRow({
     label: "Invert double pages",
     checked: initial.invertDoublePages,
     onChange: (checked) => settingsStore.update({ invertDoublePages: checked }),
   });
   invertSpreadToggle.row.hidden = true;
+  let lastNativeSpread = false;
 
-  // 4c. Auto-detect webtoons (opt-in so app layout/fit/gap defaults are preserved)
-  const autoWebtoonToggle = buildToggleRow({
-    label: "Auto-detect webtoons",
-    hint: "Switches tall vertical strips to Continuous mode",
-    checked: initial.autoWebtoon,
-    onChange: (checked) => settingsStore.update({ autoWebtoon: checked }),
+  // 4c. Split wide / double pages (Mihon dualPageSplit)
+  const splitWideToggle = buildToggleRow({
+    label: "Split wide pages",
+    checked: initial.dualPageSplit,
+    onChange: (checked) => settingsStore.update({ dualPageSplit: checked }),
   });
+
+  // 4d. Navigate pan (Mihon navigateToPan) + invert sub-toggle
+  const navPanToggle = buildToggleRow({
+    label: "Pan before turning page",
+    checked: initial.navigateToPan,
+    onChange: (checked) => settingsStore.update({ navigateToPan: checked }),
+  });
+  const navPanSub = document.createElement("div");
+  navPanSub.setAttribute("data-bmr-subpanel", "");
+  navPanSub.hidden = !initial.navigateToPan;
+  const navPanInvertToggle = buildToggleRow({
+    label: "Invert pan direction",
+    checked: initial.navigatePanInvert,
+    onChange: (checked) => settingsStore.update({ navigatePanInvert: checked }),
+  });
+  navPanSub.appendChild(navPanInvertToggle.row);
+
+  // 4e. Zoom start position (Mihon ZoomStartType)
+  const zoomStartGroup = document.createElement("div");
+  zoomStartGroup.setAttribute("data-bmr-group", "");
+  const zoomStartLabel = document.createElement("span");
+  zoomStartLabel.setAttribute("data-bmr-label", "");
+  zoomStartLabel.textContent = "Zoom start position";
+  const zoomStartSeg = buildSegmentedControl({
+    ariaLabel: "Zoom start position",
+    value: initial.zoomStart,
+    options: [
+      { value: "auto", label: "Auto" },
+      { value: "left", label: "Left" },
+      { value: "right", label: "Right" },
+      { value: "center", label: "Center" },
+    ],
+    onChange: (value) => settingsStore.update({ zoomStart: value }),
+  });
+  zoomStartGroup.appendChild(zoomStartLabel);
+  zoomStartGroup.appendChild(zoomStartSeg.group);
 
   // 5. Show page number
   const pageNumToggle = buildToggleRow({
@@ -9543,6 +10799,11 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     const continuous = isReaderContinuousMode();
     scrollSpeedBlock.hidden = !continuous;
     pageDelayBlock.hidden = continuous;
+    splitWideToggle.row.hidden = continuous;
+    navPanToggle.row.hidden = continuous;
+    navPanSub.hidden = continuous || !settingsStore.get().navigateToPan;
+    zoomStartGroup.hidden = continuous;
+    invertSpreadToggle.row.hidden = continuous || !(lastNativeSpread || settingsStore.get().dualPageSplit);
   }
   syncAutoScrollMode();
 
@@ -9563,8 +10824,10 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
   zoneSub.appendChild(zoneInvertToggle.row);
   zoneSub.appendChild(zoneSmallerToggle.row);
   zoneSub.appendChild(pageShadowToggle.row);
+  zoneSub.appendChild(splitWideToggle.row);
   zoneSub.appendChild(invertSpreadToggle.row);
-  zoneSub.appendChild(autoWebtoonToggle.row);
+  zoneSub.appendChild(navPanToggle.row);
+  zoneSub.appendChild(navPanSub);
   zoneSub.appendChild(pageNumToggle.row);
   zoneSub.appendChild(wakeToggle.row);
   zoneSub.appendChild(autoScrollToggle.row);
@@ -9576,6 +10839,7 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
 
   panel.appendChild(bgGroup);
   panel.appendChild(animGroup);
+  panel.appendChild(zoomStartGroup);
   panel.appendChild(zoneGroup);
   panel.appendChild(resetTitleBtn);
 
@@ -9584,8 +10848,10 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     zoneInvertToggle.refreshTemplate();
     zoneSmallerToggle.refreshTemplate();
     pageShadowToggle.refreshTemplate();
+    splitWideToggle.refreshTemplate();
     invertSpreadToggle.refreshTemplate();
-    autoWebtoonToggle.refreshTemplate();
+    navPanToggle.refreshTemplate();
+    navPanInvertToggle.refreshTemplate();
     pageNumToggle.refreshTemplate();
     wakeToggle.refreshTemplate();
     autoScrollToggle.refreshTemplate();
@@ -9598,11 +10864,14 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     animToggle.setChecked(s.animateTransitions);
     animSub.hidden = !s.animateTransitions;
     animSeg.setValue(s.transitionStyle);
+    zoomStartSeg.setValue(s.zoomStart);
     zoneSeg.setValue(s.tapZoneMode);
     zoneInvertToggle.setChecked(s.tapZoneInvert);
     zoneSmallerToggle.setChecked(s.tapZoneSmaller);
+    splitWideToggle.setChecked(s.dualPageSplit);
     invertSpreadToggle.setChecked(s.invertDoublePages);
-    autoWebtoonToggle.setChecked(s.autoWebtoon);
+    navPanToggle.setChecked(s.navigateToPan);
+    navPanInvertToggle.setChecked(s.navigatePanInvert);
     pageNumToggle.setChecked(s.showPageNumber);
     wakeToggle.setChecked(wakeSupported && s.keepScreenOn);
     autoScrollToggle.setChecked(s.autoScrollEnabled);
@@ -9619,7 +10888,9 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     panel,
     syncAutoScrollMode,
     syncSpreadVisible(show) {
-      invertSpreadToggle.row.hidden = !show;
+      lastNativeSpread = Boolean(show);
+      invertSpreadToggle.row.hidden =
+        isReaderContinuousMode() || !(lastNativeSpread || settingsStore.get().dualPageSplit);
     },
     syncPageShadow(nativeCtrl) {
       activePageShadow = nativeCtrl || null;
@@ -9633,6 +10904,8 @@ function buildGeneralPanel(settingsStore, wakeLock, ctx) {
     destroy() {
       window.removeEventListener(BRIDGE_PROBE_EVENT, onProbeReady);
       window.removeEventListener(BRIDGE_CONTEXT_EVENT, syncAutoScrollMode);
+      contPadSlider.destroy();
+      contGapSlider.destroy();
       autoScrollSpeedSlider.destroy();
       autoScrollDelaySlider.destroy();
       unsubscribe();
@@ -9662,8 +10935,13 @@ function buildReadingInlineControls(settingsStore, ctx) {
   cropGroup.appendChild(cropStatus);
 
   function syncStatus() {
+    const continuous = isReaderContinuousMode();
+    cropToggle.setDisabled(continuous);
     const cs = ctx?.cropBorders?.getStatus();
-    if (cs && settingsStore.get().cropBorders && cs.corsBlockedCount > 0) {
+    if (continuous) {
+      cropStatus.removeAttribute("data-bmr-tone");
+      cropStatus.textContent = "Disabled in Continuous / Webtoon mode";
+    } else if (cs && settingsStore.get().cropBorders && cs.corsBlockedCount > 0) {
       cropStatus.setAttribute("data-bmr-tone", "warn");
       cropStatus.textContent = `${cs.corsBlockedCount} page(s) skipped (external host blocks CORS canvas reads)`;
     } else {
@@ -9676,6 +10954,7 @@ function buildReadingInlineControls(settingsStore, ctx) {
     cropToggle.refreshTemplate();
   };
   window.addEventListener(BRIDGE_PROBE_EVENT, onProbeReady);
+  window.addEventListener(BRIDGE_CONTEXT_EVENT, syncStatus);
 
   const unsubSettings = settingsStore.subscribe((s) => {
     cropToggle.setChecked(s.cropBorders);
@@ -9690,6 +10969,7 @@ function buildReadingInlineControls(settingsStore, ctx) {
     cropGroup,
     destroy() {
       window.removeEventListener(BRIDGE_PROBE_EVENT, onProbeReady);
+      window.removeEventListener(BRIDGE_CONTEXT_EVENT, syncStatus);
       unsubSettings();
       unsubCrop();
     },
@@ -11125,6 +12405,7 @@ function enhanceSettingsPopover(popoverBody, settingsStore, wakeLock, ctx, zoomI
   const keysActions = createKeysRowActions();
 
   let hiddenPageShadowRow = null;
+  let hiddenOnlyForTitleRow = null;
 
   function findAnchorForMarkRead() {
     const markRe = /\bmark\b.*\bread\b/i;
@@ -11184,6 +12465,18 @@ function enhanceSettingsPopover(popoverBody, settingsStore, wakeLock, ctx, zoomI
     }
   }
 
+  function syncNativeOnlyForTitle() {
+    const row = findNativeOnlyForTitleRow(popoverBody);
+    if (hiddenOnlyForTitleRow && (!row || row !== hiddenOnlyForTitleRow)) {
+      hiddenOnlyForTitleRow.removeAttribute("data-bmr-hidden-el");
+      hiddenOnlyForTitleRow = null;
+    }
+    if (row) {
+      row.setAttribute("data-bmr-hidden-el", "");
+      hiddenOnlyForTitleRow = row;
+    }
+  }
+
   // Apply active tab attribute before mounting tabBar/panels so inactive tabs stay hidden.
   placeKeysActions(typoResult.keysBtn);
   const openingTab = settingsStore.getInitialTab();
@@ -11192,6 +12485,7 @@ function enhanceSettingsPopover(popoverBody, settingsStore, wakeLock, ctx, zoomI
   popoverBody.insertBefore(tabBar, popoverBody.firstChild);
   placeReadingInlineControls();
   syncNativePageShadow();
+  syncNativeOnlyForTitle();
 
   const unsubscribe = settingsStore.subscribe((s) => {
     if (s.activeTab !== lastStoreActiveTab) {
@@ -11215,9 +12509,11 @@ function enhanceSettingsPopover(popoverBody, settingsStore, wakeLock, ctx, zoomI
       placeReadingInlineControls();
       placeKeysActions();
       syncNativePageShadow();
+      syncNativeOnlyForTitle();
       if (general) general.syncAutoScrollMode();
     } else if (sawExternalAttr) {
       syncNativePageShadow();
+      syncNativeOnlyForTitle();
       if (general) general.syncAutoScrollMode();
     }
   });
@@ -11234,6 +12530,10 @@ function enhanceSettingsPopover(popoverBody, settingsStore, wakeLock, ctx, zoomI
     if (hiddenPageShadowRow) {
       hiddenPageShadowRow.removeAttribute("data-bmr-hidden-el");
       hiddenPageShadowRow = null;
+    }
+    if (hiddenOnlyForTitleRow) {
+      hiddenOnlyForTitleRow.removeAttribute("data-bmr-hidden-el");
+      hiddenOnlyForTitleRow = null;
     }
     readingInline.destroy();
     keysActions.destroy();
@@ -11327,9 +12627,19 @@ function enhanceZoomSlider(sliderEl, zoomStore, settingsStore, wakeLock, ctx) {
     return nativeState.valuePct;
   }
 
+  let restoreStepRaf = 0;
+  let restoreStepTarget = null;
+  let restorePrevStep = null;
+
   function setInputViaNativeSetter(rangeInput, targetRaw, scale) {
     if (!rangeInput || !nativeRangeValueSetter) return false;
-    const prevStep = rangeInput.getAttribute("step");
+    if (restoreStepRaf) {
+      window.cancelAnimationFrame(restoreStepRaf);
+      restoreStepRaf = 0;
+    } else {
+      restoreStepTarget = rangeInput;
+      restorePrevStep = rangeInput.getAttribute("step");
+    }
     const prevValue = rangeInput.value;
     rangeInput.setAttribute("step", String(1 / scale));
     nativeRangeValueSetter.call(rangeInput, String(targetRaw));
@@ -11338,12 +12648,17 @@ function enhanceZoomSlider(sliderEl, zoomStore, settingsStore, wakeLock, ctx) {
     }
     rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
     rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
-    window.requestAnimationFrame(() => {
-      if (disposed) return;
-      if (prevStep === null) {
-        rangeInput.removeAttribute("step");
+    restoreStepRaf = window.requestAnimationFrame(() => {
+      restoreStepRaf = 0;
+      const target = restoreStepTarget;
+      const prev = restorePrevStep;
+      restoreStepTarget = null;
+      restorePrevStep = null;
+      if (disposed || !target) return;
+      if (prev === null) {
+        target.removeAttribute("step");
       } else {
-        rangeInput.setAttribute("step", prevStep);
+        target.setAttribute("step", prev);
       }
     });
     return true;
@@ -11550,7 +12865,7 @@ function enhanceZoomSlider(sliderEl, zoomStore, settingsStore, wakeLock, ctx) {
           zoomStore.setCustomZoom(targetPct, after.valuePct);
         }
         syncUI(document.activeElement !== input);
-      }, 40);
+      }, 120);
     });
 
     return targetPct;
@@ -11901,6 +13216,16 @@ function enhanceZoomSlider(sliderEl, zoomStore, settingsStore, wakeLock, ctx) {
     stopHold();
     if (verifyRafId) window.cancelAnimationFrame(verifyRafId);
     if (verifyFollowupId) window.clearTimeout(verifyFollowupId);
+    if (restoreStepRaf) {
+      window.cancelAnimationFrame(restoreStepRaf);
+      restoreStepRaf = 0;
+      if (restoreStepTarget) {
+        if (restorePrevStep === null) restoreStepTarget.removeAttribute("step");
+        else restoreStepTarget.setAttribute("step", restorePrevStep);
+      }
+      restoreStepTarget = null;
+      restorePrevStep = null;
+    }
     observer.disconnect();
     unsubZoom();
 
@@ -11943,15 +13268,38 @@ export default function surface({ page }) {
   const wakeLock = createWakeLockController(page);
   const filters = createFiltersController(settingsStore);
   const cropBorders = createCropBordersController(settingsStore, filters, fitTracker);
+  cropBorders.setZoomFactorGetter(() => zoomStore.getZoomFactor());
+  const dualPageSplit = createDualPageSplitController(settingsStore, cropBorders, filters, fitTracker);
+  const navController = createNavigatePanController(settingsStore, zoomStore, dualPageSplit, cropBorders);
   const preloader = createPagePreloader(settingsStore, cropBorders);
-  const transitions = createPageTransitionController(settingsStore, cropBorders, preloader, filters);
-  const webtoon = createWebtoonController(settingsStore);
-  const zoomStart = createZoomStartController();
-  const tapZones = createTapZonesController(settingsStore);
+  const transitions = createPageTransitionController(settingsStore, cropBorders, preloader, filters, dualPageSplit);
+  cropBorders.setPreloaderCheck(preloader.isDecoded);
+  cropBorders.setSettledListener(() => {
+    dualPageSplit.apply();
+    zoomStore.reclampPan();
+    transitions.check(true);
+  });
+  dualPageSplit.setSettledListener(() => {
+    transitions.check(true);
+  });
+  dualPageSplit.setHalfStepListener((dir) => {
+    // Feed synthetic half-step direction into transitions so part 1 <-> 2 animates with transitionStyle.
+    const rtl = getBridgeDirection() ?? detectRtlFromDom() ?? false;
+    const isNext = dir === "next";
+    const side = isNext ? (rtl ? "left" : "right") : rtl ? "right" : "left";
+    transitions.check(true, side);
+  });
+  const zoomStart = createZoomStartController(settingsStore);
+  const tapZones = createTapZonesController(settingsStore, navController);
   const autoScroll = createAutoScrollController(page, settingsStore);
   const invertDoublePages = createInvertDoublePagesController(settingsStore);
   let lastInvertDouble = Boolean(settingsStore.get().invertDoublePages);
   let lastInvertTitleId = getCurrentSeriesId();
+
+  function readerSettingsKey(s) {
+    return READER_SETTING_KEYS.map((k) => String(s[k])).join("|");
+  }
+  let lastAppliedReaderKey = readerSettingsKey(settingsStore.get());
 
   const featureCtx = {
     cropBorders,
@@ -11959,18 +13307,12 @@ export default function surface({ page }) {
     profilesStore,
   };
 
-  function runPageFeatures() {
-    filters.apply();
-    invertDoublePages.apply();
-    zoomStore.syncSizing();
-    cropBorders.apply();
-    webtoon.check();
-    zoomStart.apply(false);
-    preloader.refresh();
-  }
-
   function applyReaderSettings() {
     const s = settingsStore.get();
+    const nextKey = readerSettingsKey(s);
+    if (nextKey === lastAppliedReaderKey) return;
+    lastAppliedReaderKey = nextKey;
+
     applyBackgroundAll(s.background);
     syncPageNumberVisibility(s.showPageNumber);
     wakeLock.sync(s.keepScreenOn);
@@ -11983,12 +13325,14 @@ export default function surface({ page }) {
     lastInvertDouble = Boolean(s.invertDoublePages);
     lastInvertTitleId = curTitleId;
     invertDoublePages.apply();
+    dualPageSplit.apply();
     if (!s.cropBorders) {
       cropBorders.clearAll();
       cropBorders.apply();
     } else {
       cropBorders.apply();
     }
+    zoomStore.reclampPan();
     if (beforeInvertRects) {
       invertDoublePages.playToggleFlip(beforeInvertRects);
     }
@@ -11996,11 +13340,6 @@ export default function surface({ page }) {
       transitions.clear();
     } else {
       transitions.check(true);
-    }
-    if (!s.autoWebtoon) {
-      webtoon.reset();
-    } else {
-      webtoon.check();
     }
     zoomStart.apply(false);
     preloader.refresh();
@@ -12010,18 +13349,31 @@ export default function surface({ page }) {
     applyReaderSettings();
   });
   const unsubZoomLayout = zoomStore.subscribe(() => {
-    cropBorders.apply();
+    cropBorders.scheduleApply();
+    dualPageSplit.scheduleApply();
   });
   zoomStore.setPanListener(() => cropBorders.apply());
 
   let bridgeUpdateRaf = 0;
-  const onBridgeUpdate = () => {
+  let resizeWinRaf = 0;
+  let routeRaf = 0;
+  const onBridgeUpdate = (event) => {
+    fitTracker.onBridgeContext();
     settingsStore.setTitleId(getCurrentSeriesId());
     profilesStore.hydrate();
+    autoScroll.onBridgeContext();
+    dualPageSplit.onBridgeContext(event?.detail);
+    cropBorders.onBridgeContext(event);
+    transitions.onBridgeContext(event?.detail);
     if (bridgeUpdateRaf) return;
     bridgeUpdateRaf = window.requestAnimationFrame(() => {
       bridgeUpdateRaf = 0;
-      runPageFeatures();
+      filters.apply();
+      invertDoublePages.apply();
+      dualPageSplit.apply();
+      zoomStore.syncSizing();
+      zoomStart.apply(false);
+      preloader.onBridgeContext();
     });
   };
   window.addEventListener(BRIDGE_CONTEXT_EVENT, onBridgeUpdate);
@@ -12035,6 +13387,7 @@ export default function surface({ page }) {
     }
 
     const s = settingsStore.get();
+    lastAppliedReaderKey = readerSettingsKey(s);
     zoomStore.applyToShell(shellEl);
     zoomKeys.refreshBindings();
     applyBackgroundToRoot(shellEl, s.background);
@@ -12044,93 +13397,163 @@ export default function surface({ page }) {
     autoScroll.sync();
     filters.apply();
     invertDoublePages.apply();
+    dualPageSplit.apply();
     transitions.reset();
-    webtoon.reset();
     zoomStart.reset();
     preloader.refresh();
     settingsStore.setTitleId(getCurrentSeriesId());
     profilesStore.hydrate();
 
     let pendingFrame = 0;
+    let pendingPaged = false;
+    let pendingPageNum = false;
+    let pendingContinuous = false;
     const shellObserver = new MutationObserver((mutations) => {
-      let relevant = false;
       let sawPagedImgMutation = false;
       let sawPagedTreeMutation = false;
+      let sawContinuousMutation = false;
       let sawPageNumMutation = false;
       const cropEnabled = settingsStore.get().cropBorders;
+      const splitEnabled = settingsStore.get().dualPageSplit;
       for (const m of mutations) {
         const target = m.target instanceof Element ? m.target : m.target?.parentElement;
-        if (target && target.closest("[data-bmr-root]")) continue;
+        if (target && target.closest("[data-bmr-root], [data-bmr-chapters-panel]")) continue;
         if (isPluginOnlyChildListMutation(m)) continue;
-        relevant = true;
+
+        if (m.type === "characterData") {
+          if (target && target.closest(BOTTOM_BAR_SELECTOR)) {
+            sawPageNumMutation = true;
+          }
+          continue;
+        }
+
         if (target && target.closest(BOTTOM_BAR_SELECTOR)) {
           sawPageNumMutation = true;
         }
-        if (
-          m.type === "childList" &&
+        const inPagedView = Boolean(
+          target && (target.matches(PAGED_VIEW_SELECTOR) || target.closest(PAGED_VIEW_SELECTOR))
+        );
+        const inContinuousView = Boolean(
           target &&
-          (target.matches(PAGED_VIEW_SELECTOR) || target.closest(PAGED_VIEW_SELECTOR))
-        ) {
+            (target.matches('[data-slot="continuous-view"]') ||
+              target.closest('[data-slot="continuous-view"]'))
+        );
+        if (m.type === "childList" && inPagedView) {
           sawPagedTreeMutation = true;
+        } else if (m.type === "childList" && inContinuousView) {
+          sawContinuousMutation = true;
         }
         if (
           m.type === "attributes" &&
           (m.attributeName === "src" || m.attributeName === "srcset") &&
-          target instanceof HTMLImageElement &&
-          target.closest(PAGED_VIEW_SELECTOR)
+          target instanceof HTMLImageElement
         ) {
-          if (cropEnabled) {
-            cropBorders.markPendingOnSwap(target);
+          if (inPagedView) {
+            if (splitEnabled) {
+              dualPageSplit.markPendingOnSwap(target);
+            }
+            if (cropEnabled) {
+              cropBorders.markPendingOnSwap(target);
+            }
+            sawPagedImgMutation = true;
+          } else if (inContinuousView) {
+            sawContinuousMutation = true;
           }
-          sawPagedImgMutation = true;
         } else if (m.type === "childList" && m.addedNodes.length > 0) {
           for (const node of m.addedNodes) {
-            if (!(node instanceof Element) || node.closest("[data-bmr-root]")) continue;
-            if (node instanceof HTMLImageElement && node.closest(PAGED_VIEW_SELECTOR)) {
-              if (cropEnabled) {
-                cropBorders.markPendingOnSwap(node);
-              }
-              sawPagedImgMutation = true;
-            } else if (
-              node.querySelector &&
-              node.querySelector("img") &&
-              (node.matches(PAGED_VIEW_SELECTOR) || node.closest(PAGED_VIEW_SELECTOR))
-            ) {
-              if (cropEnabled) {
-                for (const im of node.querySelectorAll("img")) {
-                  cropBorders.markPendingOnSwap(im);
+            if (!(node instanceof Element) || node.closest("[data-bmr-root], [data-bmr-chapters-panel]")) {
+              continue;
+            }
+            if (node.matches && node.matches(BOTTOM_BAR_SELECTOR)) {
+              sawPageNumMutation = true;
+            } else if (node.querySelector && node.querySelector(BOTTOM_BAR_SELECTOR)) {
+              sawPageNumMutation = true;
+            }
+            if (node instanceof HTMLImageElement) {
+              if (inPagedView) {
+                if (splitEnabled) {
+                  dualPageSplit.markPendingOnSwap(node);
                 }
+                if (cropEnabled) {
+                  cropBorders.markPendingOnSwap(node);
+                }
+                sawPagedImgMutation = true;
+              } else if (inContinuousView) {
+                sawContinuousMutation = true;
               }
-              sawPagedImgMutation = true;
+            } else if (node.querySelector) {
+              const hasPagedDesc =
+                inPagedView || (node.matches && node.matches(PAGED_VIEW_SELECTOR)) || Boolean(node.querySelector(PAGED_VIEW_SELECTOR));
+              const hasContDesc =
+                inContinuousView ||
+                (node.matches && node.matches('[data-slot="continuous-view"]')) ||
+                Boolean(node.querySelector('[data-slot="continuous-view"]'));
+              if (hasPagedDesc) {
+                sawPagedTreeMutation = true;
+                const imgs = node.querySelectorAll("img");
+                if (imgs.length > 0) {
+                  if (splitEnabled || cropEnabled) {
+                    for (const im of imgs) {
+                      if (splitEnabled) dualPageSplit.markPendingOnSwap(im);
+                      if (cropEnabled) cropBorders.markPendingOnSwap(im);
+                    }
+                  }
+                  sawPagedImgMutation = true;
+                }
+              } else if (hasContDesc) {
+                sawContinuousMutation = true;
+              }
             }
           }
         }
       }
-      if (!relevant) return;
+      if (!sawPagedImgMutation && !sawPagedTreeMutation && !sawContinuousMutation && !sawPageNumMutation) {
+        return;
+      }
 
       // Apply spread inversion, cached crops, seam fix, and transitions synchronously before paint.
       if (sawPagedImgMutation || sawPagedTreeMutation) {
         if (sawPagedImgMutation) invertDoublePages.stopAnimations();
         invertDoublePages.apply();
         zoomStore.syncSizing();
+        dualPageSplit.apply();
         cropBorders.apply();
         transitions.check(true);
       } else if (sawPageNumMutation) {
         transitions.check(true);
       }
 
+      pendingPaged = pendingPaged || sawPagedImgMutation || sawPagedTreeMutation;
+      pendingContinuous = pendingContinuous || sawContinuousMutation;
+      pendingPageNum = pendingPageNum || sawPageNumMutation;
+
       if (pendingFrame) return;
       pendingFrame = window.requestAnimationFrame(() => {
         pendingFrame = 0;
+        const doPaged = pendingPaged;
+        const doContinuous = pendingContinuous;
+        const doPageNum = pendingPageNum;
+        pendingPaged = false;
+        pendingContinuous = false;
+        pendingPageNum = false;
         const cur = settingsStore.get();
-        if (!cur.showPageNumber) syncPageNumberVisibility(false);
-        invertDoublePages.apply();
-        zoomStore.syncSizing();
-        cropBorders.apply();
-        transitions.check(true);
-        webtoon.check();
-        zoomStart.apply(false);
-        preloader.refresh();
+        if (doPageNum && !cur.showPageNumber) syncPageNumberVisibility(false);
+        if (doPaged) {
+          invertDoublePages.apply();
+          zoomStore.syncSizing();
+          dualPageSplit.apply();
+        }
+        if (doPaged) {
+          cropBorders.apply();
+          zoomStore.reclampPan();
+        }
+        if (doPaged || doPageNum) {
+          transitions.check(true);
+        }
+        if (doPaged || doContinuous) {
+          zoomStart.apply(false);
+          preloader.refresh();
+        }
       });
     });
 
@@ -12154,6 +13577,7 @@ export default function surface({ page }) {
       wakeLock.sync(false);
       autoScroll.sync();
       invertDoublePages.clear();
+      dualPageSplit.clearAll();
       cropBorders.clearAll();
       preloader.reset();
     };
@@ -12169,19 +13593,29 @@ export default function surface({ page }) {
             lastRoute = r;
             zoomStore.clearCustomZoom();
             transitions.reset();
-            webtoon.reset();
+            dualPageSplit.reset();
             zoomStart.reset();
             autoScroll.reset();
             preloader.reset();
             settingsStore.setTitleId(getCurrentSeriesId());
-            window.requestAnimationFrame(() => applyReaderSettings());
+            if (routeRaf) window.cancelAnimationFrame(routeRaf);
+            routeRaf = window.requestAnimationFrame(() => {
+              routeRaf = 0;
+              lastAppliedReaderKey = "";
+              applyReaderSettings();
+            });
           }
         })
       : null;
 
   const onWindowResize = () => {
-    zoomStore.syncSizing();
-    cropBorders.apply();
+    if (resizeWinRaf) return;
+    resizeWinRaf = window.requestAnimationFrame(() => {
+      resizeWinRaf = 0;
+      zoomStore.syncSizing();
+      dualPageSplit.apply();
+      cropBorders.apply();
+    });
   };
   window.addEventListener("resize", onWindowResize);
 
@@ -12195,8 +13629,12 @@ export default function surface({ page }) {
 
   return () => {
     if (bridgeUpdateRaf) window.cancelAnimationFrame(bridgeUpdateRaf);
+    if (resizeWinRaf) window.cancelAnimationFrame(resizeWinRaf);
+    if (routeRaf) window.cancelAnimationFrame(routeRaf);
     window.removeEventListener(BRIDGE_CONTEXT_EVENT, onBridgeUpdate);
     window.removeEventListener("resize", onWindowResize);
+    cropBorders.setSettledListener(null);
+    cropBorders.setPreloaderCheck(null);
     settingsStore.destroy();
     profilesStore.destroy();
     unsubSettings();
@@ -12205,9 +13643,10 @@ export default function surface({ page }) {
     wakeLock.destroy();
     autoScroll.destroy();
     invertDoublePages.destroy();
+    dualPageSplit.destroy();
+    navController.destroy();
     filters.clear();
     transitions.destroy();
-    webtoon.destroy();
     preloader.destroy();
     tapZones.destroy();
     cropBorders.destroy();

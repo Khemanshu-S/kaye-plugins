@@ -8,6 +8,9 @@ const BRIDGE_SORT_KEY = "chapters-sort:v1";
 const CHAPTERS_SORT_EVENT = "bmr:chapters-sort-changed";
 const CACHE_TTL_MS = 60 * 1000;
 const CHILDREN_PAGE_LIMIT = 200;
+const MAX_CHILDREN_PAGES = 50;
+const SEARCH_DEBOUNCE_THRESHOLD = 200;
+const SEARCH_DEBOUNCE_MS = 60;
 const PANEL_WIDTH = 368;
 const PANEL_MARGIN = 16;
 const PANEL_GAP = 10;
@@ -588,8 +591,13 @@ async function queryJson(bridge, path, params) {
     try {
       const data = params ? await bridge.query(path, params) : await bridge.query(path);
       return { ok: true, data };
-    } catch {
-      // Fall back to direct same-origin GET for trusted surfaces.
+    } catch (err) {
+      const code = s(err?.code).toLowerCase();
+      const status = Number(err?.status);
+      if (code === "denied" || status === 401 || status === 403 || status === 404) {
+        return { ok: false, status: Number.isFinite(status) ? status : 0 };
+      }
+      // Fall back to direct same-origin GET for trusted surfaces on other bridge errors.
     }
   }
   try {
@@ -662,8 +670,10 @@ async function fetchAllChildren(bridge, mangaId) {
   const collected = [];
   let cursor = "";
   let isFirstPage = true;
+  let pageCount = 0;
 
-  while (true) {
+  while (pageCount < MAX_CHILDREN_PAGES) {
+    pageCount += 1;
     const params = { limit: CHILDREN_PAGE_LIMIT };
     if (cursor) params.cursor = cursor;
     const res = await queryJson(bridge, `/items/${encodeURIComponent(mangaId)}/children`, params);
@@ -946,7 +956,15 @@ export default function surface({ React, ui, bridge }) {
 
           // 3. Session URL: start a new reading session for the selected chapter.
           const body = { itemId: targetId, resume: false };
-          if (st.deviceId) body.deviceId = st.deviceId;
+          let deviceId = st.deviceId;
+          if (!deviceId && currentSessionId) {
+            const sessQ = await queryJson(bridge, `/sessions/${encodeURIComponent(currentSessionId)}`);
+            if (sessQ.ok) {
+              deviceId = s(sessQ.data?.deviceId || sessQ.data?.device?.id);
+              if (deviceId) st.deviceId = deviceId;
+            }
+          }
+          if (deviceId) body.deviceId = deviceId;
 
           const res = await fetch("/api/sessions", {
             method: "POST",
@@ -999,6 +1017,23 @@ export default function surface({ React, ui, bridge }) {
         renderPanelRef.current();
 
         try {
+          // Fast path: serve immediately from fresh cache when series and chapter IDs are already known.
+          if (!forceRefresh && itemId && childId) {
+            const fastCached = rt.chaptersCache.get(itemId);
+            if (
+              fastCached &&
+              Date.now() - fastCached.fetchedAt < CACHE_TTL_MS &&
+              fastCached.chapters.some((c) => c.id === childId)
+            ) {
+              st.mangaId = itemId;
+              st.chapterId = childId;
+              st.chapters = fastCached.chapters;
+              st.loading = false;
+              renderPanelRef.current();
+              return;
+            }
+          }
+
           const primaryId = childId || itemId;
           const [sessionQ, itemQ] = await Promise.all([
             sessionId
@@ -1382,13 +1417,29 @@ export default function surface({ React, ui, bridge }) {
       searchInput.placeholder = "Filter chapters…";
       searchInput.setAttribute("data-bmr-chapters-search", "");
       searchInput.setAttribute("aria-label", "Filter chapters");
+      let searchDebounceTimer = 0;
+      const clearSearchDebounce = () => {
+        if (searchDebounceTimer) {
+          window.clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = 0;
+        }
+      };
       searchInput.addEventListener("input", () => {
         stateRef.current.query = searchInput.value;
-        renderPanelRef.current();
+        if (stateRef.current.chapters.length > SEARCH_DEBOUNCE_THRESHOLD) {
+          clearSearchDebounce();
+          searchDebounceTimer = window.setTimeout(() => {
+            searchDebounceTimer = 0;
+            renderPanelRef.current();
+          }, SEARCH_DEBOUNCE_MS);
+        } else {
+          renderPanelRef.current();
+        }
       });
       searchInput.addEventListener("keydown", (event) => {
         event.stopPropagation();
         if (event.key === "Escape") {
+          clearSearchDebounce();
           if (searchInput.value) {
             stateRef.current.query = "";
             searchInput.value = "";
@@ -1399,6 +1450,7 @@ export default function surface({ React, ui, bridge }) {
           return;
         }
         if (event.key === "Enter") {
+          clearSearchDebounce();
           const st = stateRef.current;
           const q = st.query.trim().toLowerCase();
           if (!q) return;
@@ -1427,6 +1479,7 @@ export default function surface({ React, ui, bridge }) {
         )
       );
       clearBtn.addEventListener("click", () => {
+        clearSearchDebounce();
         stateRef.current.query = "";
         searchInput.value = "";
         renderPanelRef.current();
@@ -1482,11 +1535,16 @@ export default function surface({ React, ui, bridge }) {
           if (btnRef.current) btnRef.current.focus();
         }
       };
+      let posRaf = 0;
       const onViewportChange = (event) => {
         if (event?.type === "scroll" && event.target instanceof Node && panel.contains(event.target)) {
           return;
         }
-        positionPanel();
+        if (posRaf) return;
+        posRaf = window.requestAnimationFrame(() => {
+          posRaf = 0;
+          positionPanel();
+        });
       };
 
       document.addEventListener("pointerdown", onPointerDown, true);
@@ -1495,6 +1553,11 @@ export default function surface({ React, ui, bridge }) {
       window.addEventListener("scroll", onViewportChange, true);
 
       return () => {
+        clearSearchDebounce();
+        if (posRaf) {
+          window.cancelAnimationFrame(posRaf);
+          posRaf = 0;
+        }
         document.removeEventListener("pointerdown", onPointerDown, true);
         document.removeEventListener("keydown", onKeyDown, true);
         window.removeEventListener("resize", onViewportChange);

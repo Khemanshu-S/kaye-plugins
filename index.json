@@ -45,29 +45,6 @@
         "tool"
       ],
       "icon": "https://raw.githubusercontent.com/Khemanshu-S/kaye-plugins/main/icons/local.atsu-music.svg"
-    },
-    {
-      "pluginId": "kaye.better-manga-reader",
-      "name": "Better Manga Reader",
-      "version": "1.0.2",
-      "url": "https://github.com/Khemanshu-S/kaye-plugins/releases/download/better-manga-reader-v1.0.2/better-manga-reader-1.0.2.caye.zip",
-      "digest": "ce174e8a5cdfe3c37edd18b9422b525578c45d9bba3ac82b1475d2d9cde0e12f",
-      "publisher": "Kaye",
-      "sdk": "^1.0.0",
-      "notes": "Improve border cropping for single-page and spread views (disabled in continuous/webtoon mode); add split wide pages, pan before turning page with invert option, and zoom start position; remove Auto-Webtoon detection; fix page-turn flashes, split-page backward order, zoom slider menu click, and end-of-chapter dialog visibility in spread mode; hide Caye's 'Only for this title' toggle in the reader popover.",
-      "description": "Improves the manga reader UI with tabbed settings, a numeric 1% zoom stepper, chapter navigation, and extra reading controls.",
-      "languages": [
-        "mul"
-      ],
-      "tags": [
-        "manga",
-        "reader",
-        "ui"
-      ],
-      "capabilities": [
-        "tool"
-      ],
-      "icon": "https://raw.githubusercontent.com/Khemanshu-S/kaye-plugins/main/icons/kaye.better-manga-reader.svg"
     }
   ]
 }

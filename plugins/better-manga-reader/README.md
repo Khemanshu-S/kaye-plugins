@@ -1,5 +1,8 @@
 # Better Manga Reader
 
+> [!WARNING]
+> **Deprecated:** This plugin no longer works with the new Caye release and is no longer actively maintained. Most of its features are now included in Caye by default.
+
 A Caye plugin that enhances the built-in manga reader with better controls, customization, and chapter navigation.
 
 ![Better Manga Reader — Reading tab](screenshots/example-1.png)
